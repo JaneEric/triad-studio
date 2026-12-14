@@ -27,4 +27,4 @@ Stop jobs before stopping the server with Control + C. Use `PORT=4335 npm start`
 
 The server is for one trusted local user. Never expose it to a network. Codex can write to the workspace by default. Use read-only mode for inspection. Records, logs and attachments live under `~/.triad-studio/`. Context may be sent to providers. Browser dictation may use a remote service. See [security policy](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-Independent software. No accounts, model weights, service credits or provider endorsement are included.
+Created by [Oliver Chen](https://github.com/JaneEric) and released under the [MIT license](LICENSE). Independent software. No accounts, model weights, service credits or provider endorsement are included.

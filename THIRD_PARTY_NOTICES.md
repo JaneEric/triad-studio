@@ -6,6 +6,8 @@ Geist Latin SemiBold and the outlines used for the wordmark derive from Geist by
 
 The monochrome paths in AgentLogo and the base path in vendor/gemini.svg are from [LobeHub icons](https://github.com/lobehub/lobe-icons), @lobehub/icons-static-svg 1.107.0. Triad adds a gradient to the Gemini path. Google, Gemini, Antigravity, Claude, Anthropic, OpenAI, ChatGPT and Codex names and marks belong to their respective owners. Triad Studio is an independent project. Check the respective brand guidelines when redistributing or changing these marks.
 
+The GitHub mark in the website navigation identifies the link to GitHub. GitHub and its logo are trademarks of GitHub, Inc.
+
 External command-line tools, model weights, accounts and service access are not included. Package dependencies retain their respective licenses. Exact dependencies are locked in package-lock.json.
 
 ## LobeHub

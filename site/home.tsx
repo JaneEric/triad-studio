@@ -29,7 +29,9 @@ function Demo(){
   const start=()=>{change(0);play(true)}
   useEffect(()=>{
     document.getElementById('play')!.onclick=()=>{
-      document.getElementById('demo')!.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})
+      const demo=document.getElementById('demo')!
+      const available=innerHeight-document.querySelector('header')!.offsetHeight
+      demo.scrollIntoView({block:demo.offsetHeight>available?'start':'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})
       start()
     }
   },[])

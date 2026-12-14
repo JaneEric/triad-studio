@@ -29,6 +29,10 @@ for(const f of files){
 for(const entry of ['index.html','docs/index.html']){
   const page=read(join(output,entry))
   assert(!page.includes('<!--head-->') && !secret.test(page),'Invalid page '+entry)
+  const header=page.match(/<header>([\s\S]*?)<\/header>/)?.[1] ?? ''
+  const githubLinks=[...header.matchAll(/href="https:\/\/github\.com\/([^"]+)"/g)]
+  assert.equal(githubLinks.length,1,'Expected one GitHub link in '+entry)
+  assert.equal(githubLinks[0][1],process.env.GITHUB_ACTIONS==='true'?process.env.GITHUB_REPOSITORY:'JaneEric/triad-studio','Unexpected GitHub destination in '+entry)
   for(const [,url] of page.matchAll(/ (?:src|href)="([^"]+)"/g)){
     if(/^https?:/.test(url))continue
     assert(!url.startsWith('/'),'Root-relative URL '+url)

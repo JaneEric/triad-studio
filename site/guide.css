@@ -1,6 +1,5 @@
-.guide header{position:sticky;top:0;background:var(--paper);box-shadow:0 1px var(--rule)}
 .reader{width:min(89.6%,1180px);margin:54px auto 120px;display:grid;grid-template-columns:222px 1fr;gap:clamp(52px,8vw,136px)}
-.reader aside{position:sticky;top:118px;height:fit-content}
+.reader aside{position:sticky;top:calc(var(--nav) + 42px);height:fit-content}
 .search{border:1px solid var(--rule);background:var(--wash);border-radius:12px;padding:0 12px;display:flex;align-items:center;gap:10px;height:41px;color:var(--mute);margin-bottom:30px}
 .search input{width:100%;min-width:0;outline:0;border:0;background:none;font-size:14px;color:var(--fg)}
 .search:focus-within{border-color:var(--blue)}
@@ -23,3 +22,12 @@ code{font:14px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace}
 .copy{position:absolute;top:14px;right:12px;padding:9px;color:var(--mute);border-radius:8px;font-size:11px}
 .prose img{display:block;width:100%;border-radius:14px;border:1px solid var(--rule);margin:24px 0}
 .prose ul{padding-left:23px}
+@media(max-width:740px){
+  .reader{display:block;margin:28px auto 72px}
+  .reader aside{position:static;margin-bottom:32px}
+  .reader aside nav{display:grid;grid-template-columns:1fr 1fr;column-gap:8px}
+  .search{margin-bottom:12px}
+  #matches:empty{display:none}
+  .prose h1{font-size:30px}
+  .prose section+section{margin-top:48px;padding-top:32px}
+}

@@ -76,3 +76,30 @@ summary:after{content:'+';float:right;color:var(--mute)}
 details[open] summary:after{content:'−'}
 details p{margin:0 36px 24px 0}
 @media(max-width:1150px){#demo,.wrap{width:90%}.desk{grid-template-columns:240px 1fr}}
+@media(max-width:740px){
+  .intro{padding:56px 5% 64px}
+  .intro h1{font-size:clamp(36px,10vw,52px);text-wrap:balance}
+  .intro p{font-size:16px;text-wrap:balance}
+  .hero canvas{height:630px}
+  .actions{gap:10px}
+  .actions .button{min-width:0;padding:0 16px;font-size:14px;height:44px}
+  .desk{display:block;min-height:0}
+  .rail{display:flex;gap:4px;padding:10px;border:0;border-bottom:1px solid var(--rule)}
+  .rail .network,.rail .projects,.rail button svg,.rail small{display:none}
+  .rail button{margin:0;padding:10px 0}
+  .rail button span{justify-content:center;font-size:12px}
+  .bar{padding:0 12px}
+  .lights{width:auto;gap:4px}
+  .lights i{width:8px;height:8px}
+  .crumb{gap:6px;font-size:12px;height:54px}
+  .crumb b{font-size:13px}
+  .crumb svg:first-child{display:none}
+  .wrap{margin:80px auto}
+  .steps,.faq{grid-template-columns:1fr;gap:24px}
+  .steps{margin:32px 0}
+  .steps article{padding:16px 0}
+}
+@media(max-width:420px){
+  .crumb{font-size:0;gap:0}
+  .crumb svg{display:none}
+}

@@ -40,4 +40,4 @@ npm start
 
 ## 许可
 
-原创代码采用 [MIT](LICENSE)。品牌、字体、第三方图标和依赖见[第三方声明](THIRD_PARTY_NOTICES.md)。本项目独立开发，未获相关模型厂商背书，不附带模型、CLI、订阅或额度。
+[Oliver Chen](https://github.com/JaneEric) 与 Triad Studio 贡献者的原创代码采用 [MIT](LICENSE)。品牌、字体、第三方图标和依赖见[第三方声明](THIRD_PARTY_NOTICES.md)。本项目独立开发，未获相关模型厂商背书，不附带模型、CLI、订阅或额度。

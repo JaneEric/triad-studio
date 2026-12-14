@@ -7,7 +7,7 @@ const icons = {
   search:'M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0',
   copy:'M9 9h11v12H9zM15 6V3H4v12h2',
   check:'M4 12l5 5L20 6',
-  github:'M9 17 4 12l5-5m6 10 5-5-5-5'
+  external:'M5 19 19 5M6 5h13v13'
 }
 export const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + icons[name] + '"/></svg>'
 for(const el of document.querySelectorAll('[data-icon]')) el.innerHTML=icon(el.dataset.icon)
