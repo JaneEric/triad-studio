@@ -2,6 +2,29 @@
 
 Triad Studio 是运行在本机的多模型工作台。推荐使用 macOS、Node.js 24 和桌面版 Chrome。工作台连接你已有的命令行工具，需要联网调用模型。请先确认服务所在地区、账号权限、费用和使用条款。
 
+## 让 Agent 帮你安装
+
+复制下面整段提示词，发给你常用的 AI Agent。能操作本机终端的 Agent 可以直接安装，聊天助手会逐步指导你。Triad Studio 复用本机的命令行登录状态，无需另绑账号。
+
+```text
+请帮我在这台 Mac 上安装并启动 Triad Studio。
+如果你不能操作我的终端，请一次给我一个步骤，等我反馈后再继续。
+
+1. 优先使用我提供的源码目录。没有源码时，把下面的项目下载到新目录，保留已有文件。
+   https://github.com/JaneEric/triad-studio
+2. 先读 docs/install.md，检查 Node.js 24、npm、Antigravity CLI（agy）和 Codex CLI（codex）。
+   按官方说明补齐缺少的工具，保留已有配置。需要管理员权限时先问我。
+3. 用 agy models 查看是否列出 Gemini 和 Claude，用 codex login status 检查登录状态。
+   复用已有登录。需要授权时，提示我亲自完成 agy login 或 codex login，完成后再检查。
+   不要读取或索要密码、验证码、密钥或登录凭据文件，也不要发送测试任务消耗额度。
+4. 在项目根目录依次运行 npm ci、npm run doctor、npm run build、npm start。
+   只在本机启动。如果 4325 端口被占用，用空闲端口启动，例如 PORT=4335 npm start。
+5. 检查工作台首页和 /api/health，确认服务名是 triad-studio。
+   告诉我实际访问地址、模型检查结果、停止和下次启动的方法。若有失败，说明卡在哪一步和怎么解决。
+```
+
+安装成功后可以直接[开始第一条对话](usage.md)。想自己安装，请从下面的第 01 步开始。
+
 ## 01　准备命令行工具
 
 从 [Node.js 官网](https://nodejs.org/en/download) 安装 24.x，重新打开终端。已有 Node.js 版本管理器的用户可以在仓库根目录运行 `nvm install` 和 `nvm use`。

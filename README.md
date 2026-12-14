@@ -14,6 +14,29 @@ Gemini 根据请求选择处理方式。它可以直接回答、单独请求 Cla
 
 ## 快速开始
 
+### 让 Agent 帮你安装
+
+复制下面整段提示词，发给你常用的 AI Agent。能操作本机终端的 Agent 可以直接安装，聊天助手会逐步指导你。Triad Studio 复用本机的命令行登录状态，无需另绑账号。
+
+```text
+请帮我在这台 Mac 上安装并启动 Triad Studio。
+如果你不能操作我的终端，请一次给我一个步骤，等我反馈后再继续。
+
+1. 优先使用我提供的源码目录。没有源码时，把下面的项目下载到新目录，保留已有文件。
+   https://github.com/JaneEric/triad-studio
+2. 先读 docs/install.md，检查 Node.js 24、npm、Antigravity CLI（agy）和 Codex CLI（codex）。
+   按官方说明补齐缺少的工具，保留已有配置。需要管理员权限时先问我。
+3. 用 agy models 查看是否列出 Gemini 和 Claude，用 codex login status 检查登录状态。
+   复用已有登录。需要授权时，提示我亲自完成 agy login 或 codex login，完成后再检查。
+   不要读取或索要密码、验证码、密钥或登录凭据文件，也不要发送测试任务消耗额度。
+4. 在项目根目录依次运行 npm ci、npm run doctor、npm run build、npm start。
+   只在本机启动。如果 4325 端口被占用，用空闲端口启动，例如 PORT=4335 npm start。
+5. 检查工作台首页和 /api/health，确认服务名是 triad-studio。
+   告诉我实际访问地址、模型检查结果、停止和下次启动的方法。若有失败，说明卡在哪一步和怎么解决。
+```
+
+### 手动安装
+
 面向 macOS 桌面。准备 Node.js 24、[Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) 和 [Codex CLI](https://developers.openai.com/codex/cli/)。先用 `agy login` 和 `codex login` 登录，用 `agy models` 确认 Gemini 和 Claude 可用。模型能力、计费和地区限制取决于你的账户。
 
 在源码目录中运行以下命令。

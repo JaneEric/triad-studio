@@ -8,6 +8,29 @@ Talk to Gemini in one local workspace. It can answer directly, ask Claude for de
 
 ## Run on macOS
 
+### Ask an agent to set up Triad Studio
+
+Copy the whole prompt into your preferred AI assistant. An agent with access to your Mac’s terminal can run the setup. A chat assistant can walk you through it. Triad Studio uses your existing CLI sign-ins, so you don’t need a separate account.
+
+```text
+Help me install and start Triad Studio on this Mac.
+If you can't run commands on my Mac, guide me one step at a time and wait for my reply.
+
+1. Use the source folder I provide, or download the project into a new folder without overwriting files.
+   https://github.com/JaneEric/triad-studio
+2. Read docs/install.md. Check for Node.js 24, npm, Antigravity CLI (agy) and Codex CLI (codex).
+   Follow the official instructions for missing tools. Keep my settings and ask before using admin privileges.
+3. Check for Gemini and Claude with agy models. Run codex login status.
+   Reuse existing sign-ins. If needed, pause for me to complete agy login or codex login, then check again.
+   Never read or ask for passwords, verification codes, keys or credential files. Skip model test requests.
+4. In the project root, run npm ci, npm run doctor, npm run build and npm start in order.
+   Keep the service local. If port 4325 is busy, use a free port, for example PORT=4335 npm start.
+5. Check the home page and verify that /api/health identifies the service as triad-studio.
+   Report the working URL, model checks and how to stop and restart. Explain any blockers and the next step.
+```
+
+### Manual installation
+
 Install [Node.js 24](https://nodejs.org/en/download), [Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) and [Codex CLI](https://developers.openai.com/codex/cli/). Sign in with `agy login` and `codex login`. Check `agy models` for both Gemini and Claude, then run `codex login status`. Model availability and charges depend on your accounts.
 
 From the source directory, run the following commands.

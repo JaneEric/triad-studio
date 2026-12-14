@@ -20,6 +20,10 @@ aside a.active{box-shadow:inset 3px 0 var(--blue)}
 code{font:14px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace}
 :not(pre)>code{color:var(--fg);background:var(--wash);padding:3px 6px;border-radius:5px;overflow-wrap:anywhere}
 .copy{position:absolute;top:14px;right:12px;padding:9px;color:var(--mute);border-radius:8px;font-size:11px}
+.prose pre.prompt{padding:16px 20px 20px;font-family:inherit}
+.prompt code{display:block;font-family:inherit}
+.prompt .copy{position:static;display:flex;align-items:center;gap:6px;margin:0 0 12px auto;padding:6px 10px;color:var(--fg);border:1px solid var(--border-2);font:500 13px/1.5 var(--font-sans)}
+.prompt .copy svg{width:15px;height:15px}
 .prose img{display:block;width:100%;border-radius:14px;border:1px solid var(--rule);margin:24px 0}
 .prose ul{padding-left:23px}
 @media(max-width:740px){

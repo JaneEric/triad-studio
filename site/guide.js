@@ -24,22 +24,32 @@ function track(){
 window.addEventListener('scroll',track,{passive:true})
 track()
 for(const pre of document.querySelectorAll('pre')){
+  const code=pre.querySelector('code')
+  const prompt=code.classList.contains('language-text')
+  const action=prompt?'复制提示词':'复制代码'
+  if(prompt) pre.classList.add('prompt')
   const button=document.createElement('button')
   button.className='copy'
-  button.innerHTML=icon('copy')
-  button.setAttribute('aria-label','复制代码')
+  function show(symbol, text){
+    button.innerHTML=icon(symbol)+(prompt?text:'')
+    button.setAttribute('aria-label',text)
+  }
+  show('copy',action)
+  let reset
   button.onclick=async()=>{
+    clearTimeout(reset)
     try{
-      await navigator.clipboard.writeText(pre.querySelector('code').textContent.trimEnd())
-      button.innerHTML=icon('check')
+      await navigator.clipboard.writeText(code.textContent.trimEnd())
+      show('check','已复制')
     }catch{
       const range=document.createRange()
-      range.selectNodeContents(pre.querySelector('code'))
+      range.selectNodeContents(code)
       window.getSelection().removeAllRanges()
       window.getSelection().addRange(range)
       button.textContent='请手动复制'
+      button.setAttribute('aria-label','请手动复制')
     }
-    setTimeout(()=>button.innerHTML=icon('copy'),1700)
+    reset=setTimeout(()=>show('copy',action),1700)
   }
-  pre.append(button)
+  pre.prepend(button)
 }
