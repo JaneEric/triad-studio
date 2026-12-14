@@ -48,7 +48,7 @@ h1 span,h2 span{color:var(--triad-beam);margin-left:.04em;font-family:Geist,sans
 .crumb small{margin-left:auto}
 .chat{padding:12px 1% 24px}
 .bubble{width:fit-content;max-width:80%;margin-left:auto;padding:11px 18px;border-radius:18px 18px 4px 18px;background:var(--wash);color:var(--fg)}
-.answer{display:flex;gap:12px;margin-top:24px;animation:reveal .45s ease-out}
+.answer{display:flex;gap:12px;margin-top:24px}.answer.enter{animation:reveal .45s ease-out}
 @keyframes reveal{from{opacity:0;transform:translateY(6px)}}
 .answer .agent-icon{--icon:19px;margin-top:2px}
 .answer strong{font:600 15px Geist,sans-serif}

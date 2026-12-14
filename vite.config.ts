@@ -6,10 +6,13 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5175,
+    strictPort: true,
+    fs: { deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", "**/work/**", "**/releases/**"] },
     proxy: {
-      "/api": "http://127.0.0.1:4325",
+      "/api": { target: "http://127.0.0.1:4325", changeOrigin: true },
       "/ws": {
         target: "ws://127.0.0.1:4325",
+        changeOrigin: true,
         ws: true
       }
     }

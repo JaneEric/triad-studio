@@ -32,7 +32,7 @@ codex login status
 
 ## 安装失败或更新后页面没变化
 
-检查 Node 版本、网络、依赖安装和启动目录。停止原服务，在新源码目录重新运行 `npm ci` 和 `npm run build`，再运行 `npm start`。不要把旧的 node_modules 复制进来。
+检查 Node 版本、网络、依赖安装和启动目录。停止原服务，在新源码目录重新运行 `npm ci` 和 `npm run build`，再运行 `npm start`。下载中途出现 TLS 连接错误时，检查网络后可用 `npm ci --maxsockets=3` 降低下载并发重试，保留证书校验。不要把旧的 node_modules 复制进来。
 
 ## 无法选择文件夹或使用麦克风
 

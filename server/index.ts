@@ -720,8 +720,8 @@ function scheduleBroadcast() {
 
 for (const dir of [TRI_BODY_DIR, CODEX_JOBS_DIR, INTERVENTIONS_DIR]) {
   try {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.watch(dir, { recursive: false }, () => scheduleBroadcast()).on("error", () => {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.watch(dir, { recursive: dir === CODEX_JOBS_DIR }, () => scheduleBroadcast()).on("error", () => {
       // Periodic reconciliation remains available if the OS exhausts watchers.
     });
   } catch {

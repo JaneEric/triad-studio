@@ -62,7 +62,7 @@ function Demo(){
         <div className="crumb"><Glyph name="panel"/>{data[0]}<Glyph name="next"/><b>{data[1]}</b><small>{playing?verbs[step]:step===3?'已完成':'已暂停'}</small></div>
         <div className="chat" key={project} aria-live="polite">
           <div className="bubble">{data[2]}</div>
-          {agents.slice(0,step+1).map((agent,i)=><div className="answer" key={i}><AgentLogo agent={agent} monochrome={false}/>
+          {agents.slice(0,step+1).map((agent,i)=><div className={playing?'answer enter':'answer'} key={i}><AgentLogo agent={agent} monochrome={false}/>
             <div><strong>{AGENT_BRAND[agent].name}</strong><small>{verbs[i]}</small><p>{data[i+3]}</p></div></div>)}
         </div>
         <div className="composer" aria-hidden="true"><Glyph name="plus"/>告诉 Gemini…<Glyph name="mic"/><span><Glyph name="up"/></span></div>

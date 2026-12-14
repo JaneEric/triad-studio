@@ -21,4 +21,5 @@ aside a.active{box-shadow:inset 3px 0 var(--blue)}
 code{font:14px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace}
 :not(pre)>code{color:var(--fg);background:var(--wash);padding:3px 6px;border-radius:5px;overflow-wrap:anywhere}
 .copy{position:absolute;top:14px;right:12px;padding:9px;color:var(--mute);border-radius:8px;font-size:11px}
+.prose img{display:block;width:100%;border-radius:14px;border:1px solid var(--rule);margin:24px 0}
 .prose ul{padding-left:23px}

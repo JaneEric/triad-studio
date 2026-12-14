@@ -41,7 +41,7 @@ export const DEFAULT_CONFIG = {
 };
 
 export function ensureTriBodyDirs() {
-  fs.mkdirSync(TRI_BODY_DIR, { recursive: true });
+  fs.mkdirSync(TRI_BODY_DIR, { recursive: true, mode: 0o700 });
   fs.mkdirSync(CONSULTS_DIR, { recursive: true });
 }
 

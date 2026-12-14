@@ -1,6 +1,6 @@
 import { build, preview } from 'vite'
 import { marked } from 'marked'
-import { readFileSync, writeFileSync, copyFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, copyFileSync, cpSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -23,7 +23,7 @@ function template(html,ctx){
   const repo=process.env.GITHUB_REPOSITORY
   const github=process.env.GITHUB_ACTIONS==='true'&&/^[\w.-]+\/[\w.-]+$/.test(repo)?'<a href="https://github.com/'+repo+'">GitHub</a>':''
   const nav='<a href="'+root+'#flow">工作原理</a><a href="'+root+'docs/">使用文档</a><a href="'+root+'#faq">常见问题</a>'+github
-  const head='<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><meta property="og:title" content="Triad Studio"><meta property="og:description" content="Gemini、Claude 与 Codex 共用一个本地工作台。"><link rel="icon" href="/triad.svg"><link rel="stylesheet" href="/base.css">'+(doc?'<link rel="stylesheet" href="/guide.css">':'')+
+  const head='<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><meta property="og:title" content="Triad Studio"><meta property="og:type" content="website"><meta property="og:description" content="Gemini、Claude 与 Codex 共用一个本地工作台。"><link rel="icon" href="/triad.svg"><link rel="stylesheet" href="/base.css">'+(doc?'<link rel="stylesheet" href="/guide.css">':'')+
     '<script>try{document.documentElement.dataset.theme=localStorage.getItem("triad-site")||"dark"}catch{document.documentElement.dataset.theme="dark"}</script>'
   return html.replace('<!--head-->',head)
     .replace('<!--header-->','<header>'+logo+'<nav>'+nav+'</nav><button id="mode" aria-label="切换配色"></button>'+download+'</header>')
@@ -34,6 +34,7 @@ function template(html,ctx){
 const config={root:resolve('site'),configFile:false,base:'./',publicDir:resolve('public'),build:{outDir,emptyOutDir:true,
   rollupOptions:{input:{main:resolve('site/index.html'),docs:resolve('site/docs/index.html')}}}}
 await build({...config,plugins:[{name:'triad-docs',transformIndexHtml:{order:'pre',handler:template}}]})
+cpSync('docs/images',outDir+'/docs/images',{recursive:true})
 copyFileSync('LICENSE',outDir+'/LICENSE.txt')
 writeFileSync(outDir+'/notices.txt',read('THIRD_PARTY_NOTICES.md')+'\n\nGeist\n'+read('public/Geist-OFL.txt')+'\n\nReact\n'+read('node_modules/react/LICENSE'))
 if(archive){
