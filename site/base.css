@@ -1,0 +1,33 @@
+@import '../src/ui/tokens/tokens.css';
+*{box-sizing:border-box}
+:root{--paper:#0c0d0f;--fg:#f4f4f5;--mute:#a3a4ac;--rule:#ffffff19;--card:#141517;--wash:#ffffff0c;--blue:#5392ff;--nav:76px;scroll-padding-top:100px}
+:root[data-theme="light"]{--paper:#fff;--fg:#141519;--mute:#61636c;--rule:#15191d1a;--card:#fafafa;--wash:#080a110b;--blue:#2563eb}
+body{margin:0;background:var(--paper);color:var(--fg);font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}
+button,a,input{font:inherit;color:inherit}
+button{border:none;background:transparent;padding:0;cursor:pointer}
+a{text-decoration:none}
+a,button{transition:background .2s,color .2s,transform .2s}
+:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+i[data-icon],#mode,.copy{display:inline-grid;place-items:center}
+i svg,#mode svg,.copy svg{height:18px;width:18px;display:block}
+header,footer{width:min(89.6%,1440px);margin:auto;display:flex;align-items:center;gap:32px}
+header{height:var(--nav);font-size:14px;position:relative;z-index:10}
+header nav{display:flex;align-items:center;gap:32px;margin-left:auto}
+header nav a,footer a,footer small{color:var(--mute)}
+header nav a:hover,footer a:hover{color:var(--fg)}
+.brand{display:flex;align-items:center;gap:8px;color:var(--fg)}
+.brand svg:first-child{width:32px;height:27px}
+.brand .sp-brand-name{width:111px}
+#mode{border-radius:50%;height:36px;width:36px;margin:0 -17px}
+#mode:hover,.button:hover,.copy:hover{background:var(--wash)}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--rule);border-radius:30px;line-height:1;font-size:15px;font-weight:500;height:48px;padding:0 24px}
+header .button{font-size:13px;height:36px;padding:0 16px;border-color:var(--border-2);gap:7px}
+header .button svg{width:15px}
+.button.primary{background:var(--fg);color:var(--paper);font-weight:600}
+.button.primary:hover{transform:translateY(-2px);background:color-mix(in srgb,var(--fg) 86%,var(--paper))}
+footer{border-top:1px solid var(--rule);padding:36px 0 46px;font-size:14px}
+footer small{margin-right:auto;font-size:13px}
+footer .brand{transform:scale(.87);transform-origin:left}
+::selection{background:#4285f445}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
