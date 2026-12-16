@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
 import { groupThreads } from "./threads.js";
 import { listChats, readChat, updateChat } from "./chats.js";
 import { execFile, spawn } from "node:child_process";
@@ -8,7 +9,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import type { ActiveRun, LedgerEntry, ModelOption, ModelsCatalog, ProjectSummary, QuotaSnapshot, StudioConfig, StudioSnapshot } from "./types.js";
-import { buildDemoConversation, mergeInterventions, parseClaudeConsultConversation, parseCodexJobConversation, type AttachmentRef, type InterventionRecord, type ParsedConversation } from "./streamParser.js";
+import { buildDemoConversation, mergeInterventions, parseClaudeConsultConversation, parseCodexJobConversation, type AttachmentRef, type CodexNotice, type InterventionRecord, type ParsedConversation } from "./streamParser.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -380,7 +381,7 @@ function fallbackQuota(config: StudioConfig, error: string): QuotaSnapshot {
 }
 
 export async function collectQuota(force = false): Promise<QuotaSnapshot> {
-  if (inFlightQuota && !force) return inFlightQuota;
+  if (inFlightQuota && !force) return lastQuota ?? inFlightQuota;
 
   const task = (async () => {
     const config = readConfig();
@@ -397,13 +398,12 @@ export async function collectQuota(force = false): Promise<QuotaSnapshot> {
     } catch (err) {
       if (lastQuota) return { ...lastQuota, fromCache: true };
       return fallbackQuota(config, err instanceof Error ? err.message : String(err));
-    } finally {
-      inFlightQuota = null;
     }
   })();
 
   inFlightQuota = task;
-  return task;
+  try { return await task; }
+  finally { if (inFlightQuota === task) inFlightQuota = null; }
 }
 
 function normalizeProjectCwd(rawCwd: string | undefined): string {
@@ -484,6 +484,10 @@ function isPidAlive(pid: unknown): boolean {
 
 interface RawCodexMeta {
   studioTurnId?: string;
+  studioResumeId?: string;
+  studioNotices?: CodexNotice[];
+  missingReport?: boolean;
+  priority?: "normal" | "high";
   id: string;
   kind?: string;
   status?: string;
@@ -533,7 +537,7 @@ function readCodexJobs(): { active: ActiveRun[]; entries: LedgerEntry[] } {
 
       if (status === "running") {
         active.push({
-          id, studioTurnId: meta.studioTurnId,
+          id, studioTurnId: meta.studioTurnId, executionId: meta.studioResumeId || id,
           agent: "codex",
           from: "gemini",
           to: "codex",
@@ -549,6 +553,8 @@ function readCodexJobs(): { active: ActiveRun[]; entries: LedgerEntry[] } {
       entries.push(
         enrichEntryProject({
           id, studioTurnId: meta.studioTurnId,
+          failedCodexRounds: (meta.studioNotices?.filter(n => n.status === "failed").length ?? 0) + Number(status === "failed"),
+          priority: meta.priority, missingReport: meta.missingReport,
           timestamp: startedAt,
           from: "gemini",
           to: "codex",
@@ -781,7 +787,7 @@ function generateShortTitleWithAI(sourceText: string): Promise<string | null> {
     });
     let stdout = "";
     const timer = setTimeout(() => child.kill("SIGTERM"), 25000);
-    child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
+    child.stdout.setEncoding("utf8").on("data", (d) => { stdout += d; });
     child.on("error", () => { clearTimeout(timer); resolve(null); });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -892,7 +898,6 @@ export async function collectSnapshot(options: {
 
   const ledger = Array.from(threads.values(), thread => thread.entry)
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-    .slice(0, 120)
     .map((entry, idx) => {
       const saved = savedTitles[entry.id];
       if (saved) {
@@ -1138,7 +1143,7 @@ export function readConversation(type: string, id: string, remember = false): Pa
       const worker = multiple && child.channel === "codex" && block.type !== "user_message" ? child.summary : undefined;
       result.blocks.push({ ...block, id: child.id + "/" + block.id, ts, worker });
     }
-    if (child.channel === "codex" && (child.status === "failed" || child.status === "cancelled")) {
+    if (child.channel === "codex" && !child.missingReport && (child.status === "failed" || child.status === "cancelled")) {
       result.blocks.push({ id: child.id + "/status", type: "guard_notice", agent: "codex", code: 1,
         title: child.status === "failed" ? "任务失败" : "已取消", message: child.summary,
         ts: new Date(Math.max(Date.parse(start), Date.parse(child.timestamp) + (child.durationMs ?? 0))).toISOString() });
@@ -1179,11 +1184,12 @@ function readSingleConversation(type: string, id: string, remember: boolean): Pa
     parsed.title = savedTitle;
   }
   const records = readInterventions(id);
-  if (parsed.ok && (remember || records.length)) {
+  const timelinePath = path.join(INTERVENTIONS_DIR, `${id}.timeline.json`);
+  // A linked worker stores its user messages on the parent conversation.
+  if (parsed.ok && (remember || records.length || fs.existsSync(timelinePath))) {
     // Text logs have no per-block clock. Freeze first-observed times before an
     // intervention so later log appends cannot move earlier turns past the user.
     fs.mkdirSync(INTERVENTIONS_DIR, { recursive: true });
-    const timelinePath = path.join(INTERVENTIONS_DIR, `${id}.timeline.json`);
     let timeline: Record<string, string> = {};
     try {
       const saved = JSON.parse(fs.readFileSync(timelinePath, "utf8"));
@@ -1213,6 +1219,18 @@ function readSingleConversation(type: string, id: string, remember: boolean): Pa
 }
 
 const activeResumeGenerations = new Map<string, number>();
+// Capture the clock at enqueue, before routing or waiting for a previous turn.
+// An unrelated worker's cancellation must not invalidate this worker's input.
+let stopClock = 0;
+const stoppedAt = new Map<string, number>();
+export const currentStopClock = () => stopClock;
+export const stoppedSince = (id: string, clock: number) => (stoppedAt.get(id) ?? 0) > clock;
+
+function writeJobMeta(file: string, meta: RawCodexMeta) {
+  const tmp = file + "." + randomUUID() + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(meta, null, 2) + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
 
 async function interruptProcessTree(pid: number): Promise<void> {
   if (!isPidAlive(pid)) return;
@@ -1237,18 +1255,23 @@ async function interruptProcessTree(pid: number): Promise<void> {
   }
 }
 
-export async function cancelCodexTask(id: string): Promise<{ ok: boolean; error?: string }> {
+export async function cancelCodexTask(id: string, executionId?: string): Promise<{ ok: boolean; error?: string }> {
   if (!safeId(id)) return { ok: false, error: "无效任务标识" };
   const metaPath = path.join(CODEX_JOBS_DIR, id, "meta.json");
   if (!fs.existsSync(metaPath)) return { ok: false, error: "任务不存在" };
   try {
     const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as RawCodexMeta;
+    if (executionId && executionId !== (meta.studioResumeId || id)) return { ok: false, error: "任务轮次已变更" };
+    if (meta.status !== "running" && meta.status !== "starting") return { ok: true };
+    stoppedAt.set(id, ++stopClock);
     activeResumeGenerations.set(id, (activeResumeGenerations.get(id) ?? 0) + 1);
-    if ((meta.status === "running" || meta.status === "starting") && typeof meta.pid === "number" && isPidAlive(meta.pid)) {
+    if (typeof meta.pid === "number" && isPidAlive(meta.pid)) {
       await interruptProcessTree(meta.pid);
     }
-    const updated = { ...meta, status: "cancelled", phase: "cancelled by user", finishedAt: new Date().toISOString() };
-    fs.writeFileSync(metaPath, JSON.stringify(updated, null, 2) + "\n", "utf8");
+    const latest = JSON.parse(fs.readFileSync(metaPath, "utf8")) as RawCodexMeta;
+    if (latest.pid !== meta.pid || latest.studioResumeId !== meta.studioResumeId ||
+        latest.status === "completed" || latest.status === "cancelled") return { ok: true };
+    writeJobMeta(metaPath, { ...latest, status: "cancelled", phase: "cancelled by user", finishedAt: new Date().toISOString() });
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -1261,6 +1284,24 @@ function extractCodexSessionId(logPath: string): string | null {
   // Only trust the original CLI banner, never pasted log excerpts or a
   // project-wide "last session" which may belong to a parallel conversation.
   return content.split(/^user\r?$/m, 1)[0].match(/^session id:[ \t]*([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\s*$/im)?.[1] ?? null;
+}
+
+// Only a failed initial launch with no session or work to recover can be
+// replaced. Never guess a session from another job or relax its sandbox.
+export function failedLaunchMode(id: string): "read-only" | "workspace-write" | undefined {
+  if (!safeId(id)) return;
+  const dir = path.join(CODEX_JOBS_DIR, id);
+  try {
+    const meta = JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8"));
+    if (meta.status !== "failed" || meta.exitCode === 0 || meta.studioResumeId || meta.studioReplies?.length ||
+        fs.statSync(path.join(dir, "output.txt"), { throwIfNoEntry: false })?.size || !Array.isArray(meta.args)) return;
+    const sandbox = meta.args.findIndex((arg: string) => arg === "-s" || arg === "--sandbox");
+    const mode = meta.args[sandbox + 1];
+    if (sandbox < 0 || (mode !== "read-only" && mode !== "workspace-write")) return;
+    const log = path.join(dir, "codex.log");
+    if (fs.existsSync(log) && /^(session id:|user\s*$|codex\s*$|exec\s*$|thinking\s*$)/im.test(fs.readFileSync(log, "utf8"))) return;
+    return mode;
+  } catch { return; }
 }
 
 export async function resumeCodexTaskInPlace(input: {
@@ -1308,8 +1349,12 @@ export async function resumeCodexTaskInPlace(input: {
   if (activeResumeGenerations.get(cleanId) !== generation) {
     return { ok: false, jobId: null, interrupted, resumedSessionId: null, error: "已取消" };
   }
-  // CLI overwrites output.txt on resume. Keep earlier final answers and their
-  // original timestamps independently of the mutable job metadata.
+  // Preserve earlier results and their timestamps before replacing the live status.
+  if (meta.status === "failed" || meta.status === "cancelled") {
+    const notice: CodexNotice = { id: meta.studioResumeId || cleanId, status: meta.status,
+      ts: meta.finishedAt || fs.statSync(metaPath).mtime.toISOString(), missingReport: meta.missingReport };
+    meta.studioNotices = [...meta.studioNotices ?? [], notice];
+  }
   if (meta.status === "completed" && fs.existsSync(outputPath)) {
     const markdown = fs.readFileSync(outputPath, "utf8").trim();
     const id = meta.studioResumeId || cleanId;
@@ -1318,7 +1363,10 @@ export async function resumeCodexTaskInPlace(input: {
       meta.studioReplies = [...history, { id, markdown, ts: meta.finishedAt || fs.statSync(outputPath).mtime.toISOString() }];
     }
   }
-  const args = [CODEX_SHIM_SCRIPT, "exec", "resume", "--skip-git-repo-check", "-o", outputPath, sessionId, input.prompt];
+  // Only publish a report produced by this exact invocation. The prior
+  // answer is already in studioReplies and must never satisfy a new review.
+  const freshOutput = path.join(jobDir, "reply-" + randomUUID() + ".txt");
+  const args = [CODEX_SHIM_SCRIPT, "exec", "resume", "--skip-git-repo-check", "-o", freshOutput, sessionId, input.prompt];
   fs.appendFileSync(logPath, `\n--------\n[Triad Studio] 继续原会话 (${sessionId})\n--------\n`, "utf8");
 
   const wasReadOnly = Array.isArray(meta.args) && meta.args.some((arg, i, args) =>
@@ -1334,6 +1382,7 @@ export async function resumeCodexTaskInPlace(input: {
 
   const nextMeta = {
     ...meta,
+    missingReport: undefined,
     studioResumeId: input.turnId || String(Date.now()),
     status: "running",
     phase: interrupted ? "interrupted & resuming" : "resuming session",
@@ -1341,23 +1390,25 @@ export async function resumeCodexTaskInPlace(input: {
     finishedAt: undefined,
     exitCode: undefined
   };
-  fs.writeFileSync(metaPath, JSON.stringify(nextMeta, null, 2) + "\n", "utf8");
+  writeJobMeta(metaPath, nextMeta);
+  fs.rmSync(outputPath, { force: true });
 
   child.on("close", (code) => {
     // Ignore stale close callbacks if a newer interruption already took over this job.
-    if (activeResumeGenerations.get(cleanId) !== generation) return;
+    if (activeResumeGenerations.get(cleanId) !== generation) {
+      fs.rmSync(freshOutput, { force: true });
+      return;
+    }
     try {
-      const latestMeta = fs.existsSync(metaPath)
-        ? (JSON.parse(fs.readFileSync(metaPath, "utf8")) as Record<string, unknown>)
-        : nextMeta;
-      const doneMeta = {
-        ...latestMeta,
-        status: code === 0 ? "completed" : "failed",
-        phase: code === 0 ? "done" : `codex exited ${code ?? 1}`,
-        exitCode: code ?? 1,
-        finishedAt: new Date().toISOString()
-      };
-      fs.writeFileSync(metaPath, JSON.stringify(doneMeta, null, 2) + "\n", "utf8");
+      const latestMeta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as RawCodexMeta;
+      if (latestMeta.pid !== child.pid || latestMeta.status !== "running") return;
+      const ok = code === 0 && fs.existsSync(freshOutput) && !!fs.readFileSync(freshOutput, "utf8").trim();
+      if (ok) fs.renameSync(freshOutput, outputPath);
+      else fs.rmSync(freshOutput, { force: true });
+      writeJobMeta(metaPath, { ...latestMeta, status: ok ? "completed" : "failed",
+        missingReport: code === 0 && !ok,
+        phase: ok ? "done" : code === 0 ? "missing report" : `codex exited ${code ?? 1}`,
+        exitCode: code ?? 1, finishedAt: new Date().toISOString() });
     } catch { /* best-effort status persistence */ }
     input.onFinished?.();
   });
@@ -1373,7 +1424,7 @@ export async function resumeCodexTaskInPlace(input: {
         exitCode: 1,
         finishedAt: new Date().toISOString()
       };
-      fs.writeFileSync(metaPath, JSON.stringify(failMeta, null, 2) + "\n", "utf8");
+      writeJobMeta(metaPath, failMeta);
     } catch { /* ignore */ }
     input.onFinished?.();
   });
@@ -1450,6 +1501,7 @@ export function readPolicyDocument(): { path: string; content: string } {
 
 export async function dispatchCodexTask(input: {
   turnId?: string;
+  priority?: "normal" | "high";
   cwd?: string;
   domain?: string;
   summary: string;
@@ -1479,7 +1531,8 @@ export async function dispatchCodexTask(input: {
   try {
     const { stdout, stderr } = await execFileAsync(process.execPath, args, {
       cwd: targetCwd,
-      env: { ...process.env, TRIAD_STUDIO_TURN: input.turnId, TRIAD_STUDIO_CODEX: write ? "task" : "read-only" },
+      env: { ...process.env, TRIAD_STUDIO_TURN: input.turnId, TRIAD_STUDIO_PRIORITY: input.priority ?? "normal",
+        TRIAD_STUDIO_CODEX: write ? "task" : "read-only" },
       timeout: 30000
     });
     const combined = `${stdout}\n${stderr}`.trim();
@@ -1543,8 +1596,8 @@ export function startClaudeConsult(input: {
     const child = spawn(process.execPath, args, { cwd: targetCwd, env: { ...process.env, TRIAD_STUDIO_TURN: input.turnId, TRIAD_STUDIO_CONSULT: "1" }, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
-    child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+    child.stdout.setEncoding("utf8").on("data", (d) => { stdout += d; });
+    child.stderr.setEncoding("utf8").on("data", (d) => { stderr += d; });
     child.on("error", (err) => {
       resolve({ ok: false, exitCode: 1, output: "", error: err.message });
     });
@@ -1588,6 +1641,7 @@ export function startClaudeConsult(input: {
 }
 
 export interface GeminiRouteDecision {
+  model: string;
   ok: boolean;
   route: "direct" | "codex" | "claude" | "review_then_code";
   reply: string;
@@ -1670,17 +1724,17 @@ export function orchestrateViaGemini(input: {
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => child.kill("SIGTERM"), 90000);
-    child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
-    child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+    child.stdout.setEncoding("utf8").on("data", (d) => { stdout += d; });
+    child.stderr.setEncoding("utf8").on("data", (d) => { stderr += d; });
     child.on("error", (err) => {
       clearTimeout(timer);
-      resolve({ ok: false, route: "direct", reply: "", error: err.message });
+      resolve({ ok: false, model: geminiModelSlug, route: "direct", reply: "", error: err.message });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
       const raw = stdout.trim();
       if ((code ?? 1) !== 0 || !raw) {
-        resolve({ ok: false, route: "direct", reply: "", error: stderr.trim() || `Gemini 退出码 ${code}` });
+        resolve({ ok: false, model: geminiModelSlug, route: "direct", reply: "", error: stderr.trim() || `Gemini 退出码 ${code}` });
         return;
       }
       const jsonMatch = raw.match(/\{[\s\S]*\}/);
@@ -1690,6 +1744,7 @@ export function orchestrateViaGemini(input: {
           const route = parsed.route === "review_then_code" || parsed.route === "codex" || parsed.route === "claude" ? parsed.route : "direct";
           resolve({
             ok: true,
+            model: geminiModelSlug,
             route,
             reply: typeof parsed.reply === "string" && parsed.reply.trim() ? parsed.reply.trim() : raw,
             codexSummary: typeof parsed.codexSummary === "string" ? parsed.codexSummary.trim() : undefined,
@@ -1702,7 +1757,7 @@ export function orchestrateViaGemini(input: {
           // Fall back to direct markdown reply
         }
       }
-      resolve({ ok: true, route: "direct", reply: raw });
+      resolve({ ok: true, model: geminiModelSlug, route: "direct", reply: raw });
     });
   });
 }

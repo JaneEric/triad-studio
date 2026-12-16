@@ -87,6 +87,8 @@ export function groupThreads(
     const lastTarget = turns.slice().reverse().find(t => t.linkedJobId && codex.some(m => m.id === t.linkedJobId))?.linkedJobId;
     thread.codexId = liveJobs[0]?.id ?? lastTarget ?? codex[0]?.id;
     entry.runningCodexIds = liveJobs.map(job => job.id);
+    entry.failedCodexRounds = codex.reduce((total, job) =>
+      total + (job.failedCodexRounds ?? Number(job.status === "failed")), 0);
     const participants = new Set(members.map(m => m.channel));
     for (const run of running) participants.add(run.agent);
     for (const turn of turns) {

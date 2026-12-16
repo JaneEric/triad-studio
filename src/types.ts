@@ -84,6 +84,7 @@ export interface QuotaSnapshot {
 }
 
 export interface ActiveRun {
+  executionId?: string;
   conversationId?: string;
   studioTurnId?: string;
   id: string;
@@ -117,6 +118,9 @@ export interface LedgerEntry {
   studioTurnId?: string;
   participants?: ActiveRun["agent"][];
   runningCodexIds?: string[];
+  failedCodexRounds?: number;
+  priority?: "normal" | "high";
+  missingReport?: boolean;
   legacyReadStamp?: string;
   id: string;
   timestamp: string;

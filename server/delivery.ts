@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { listChats } from "./chats.js";
-import { CODEX_JOBS_DIR, orchestrateViaGemini, readConfig, readInterventions, safeId, saveIntervention } from "./collectors.js";
+import { CODEX_JOBS_DIR, orchestrateViaGemini, readInterventions, safeId, saveIntervention } from "./collectors.js";
 import type { InterventionRecord } from "./streamParser.js";
 
 // Only the latest reviewed turn may report back. A follow-up, stop or resume
@@ -42,7 +42,7 @@ export function watchDelivery(taskId: string, jobId: string, turn: InterventionR
     const ts = new Date().toISOString();
     const latest = current();
     saveIntervention(taskId, { ...turn, dispatchTs, resultTs: ts, status: "completed",
-      acceptance: latest ? { ts, text, model: readConfig().gemini.model } : undefined });
+      acceptance: latest ? { ts, text, model: result?.model || "" } : undefined });
     changed();
   }
   check();

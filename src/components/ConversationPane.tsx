@@ -62,6 +62,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
   const running = entry?.status === "running" || activeOnly;
   const workers = entry?.runningCodexIds ?? (running && taskType === "codex-job" && taskId ? [taskId] : []);
   const workerId = selectedWorker && workers.includes(selectedWorker) ? selectedWorker : workers[0];
+  const executionId = runs.find(run => run.id === workerId)?.executionId;
   const canStop = running && !!workerId && !entry?.simulated && (!activeOnly || !!data);
 
   useEffect(() => {
@@ -138,14 +139,16 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
     if (!canStop || stopping || !workerId) return;
     setStopping(true); setError("");
     try {
-      const response = await fetch(`/api/jobs/${encodeURIComponent(workerId)}/cancel`, { method: "POST" });
+      const response = await fetch(`/api/jobs/${encodeURIComponent(workerId)}/cancel`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ executionId })
+      });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(systemText(result.error || "") || t("停止任务失败"));
       setRevision((value) => value + 1);
       onChanged?.();
     } catch (cause) { setError(cause instanceof Error ? cause.message : t("停止任务失败")); }
     finally { setStopping(false); }
-  }, [canStop, stopping, workerId, onChanged]);
+  }, [canStop, stopping, workerId, executionId, onChanged]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

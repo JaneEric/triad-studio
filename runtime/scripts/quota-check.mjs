@@ -37,6 +37,18 @@ function stripAnsiAndSpinner(text) {
     .join("\n");
 }
 
+// agy prints local wall time. CST alone could mean either UTC+8 or UTC-6.
+// Only resolve it when the machine's time zone disambiguates the sample.
+export function normalizeReset(value, zone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  const m = value?.match(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d(?::\d\d)?) CST$/i);
+  if (!m) return value;
+  const offset = ["Asia/Shanghai", "Asia/Taipei", "Asia/Macau", "Asia/Chongqing"].includes(zone)
+    ? "+08:00" : ["America/Chicago", "America/Winnipeg"].includes(zone) ? "-06:00" : null;
+  if (!offset) return value;
+  const time = new Date(m[1] + "T" + m[2] + offset);
+  return Number.isFinite(time.getTime()) ? time.toISOString() : value;
+}
+
 function parseAgyUsageText(raw) {
   const clean = stripAnsiAndSpinner(raw);
   const result = {
@@ -67,7 +79,7 @@ function parseAgyUsageText(raw) {
     const pool = m[1].toLowerCase().startsWith("gemini") ? "gemini" : "claude";
     const isWeekly = m[2].toLowerCase().startsWith("weekly");
     const pct = Number.parseFloat(m[3]);
-    const reset = m[4]?.trim() || null;
+    const reset = normalizeReset(m[4]?.trim() || null);
 
     if (isWeekly) {
       result[pool].weeklyRemaining = pct;

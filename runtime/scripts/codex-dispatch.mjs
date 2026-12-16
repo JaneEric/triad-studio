@@ -36,13 +36,19 @@ if (!process.send) {
   child.stdin.on('error', () => {}) // A missing CLI can close stdin early.
   child.stdin.end(prompt)
   const meta = { id, studioTurnId: process.env.TRIAD_STUDIO_TURN, domain, summary, args, kind: 'task',
+    priority: process.env.TRIAD_STUDIO_PRIORITY === 'high' ? 'high' : 'normal',
     pid: child.pid, cwd: process.cwd(), startedAt: new Date().toISOString(), status: 'running' }
   atomicWriteJson(metaPath, meta)
   process.send(id)
   const [exitCode] = await stopped
   const current = JSON.parse(readFileSync(metaPath, 'utf8'))
   if (current.pid === child.pid && current.status === 'running' && !current.studioResumeId) {
-    atomicWriteJson(metaPath, { ...meta, status: exitCode === 0 ? 'completed' : 'failed',
+    let missingReport = false
+    if (exitCode === 0) {
+      try { missingReport = !readFileSync(join(dir, 'output.txt'), 'utf8').trim() }
+      catch { missingReport = true }
+    }
+    atomicWriteJson(metaPath, { ...meta, missingReport, status: exitCode === 0 && !missingReport ? 'completed' : 'failed',
       exitCode, finishedAt: new Date().toISOString() })
   }
 }

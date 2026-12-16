@@ -40,7 +40,9 @@ function windowsFor(agent: Agent, quota?: QuotaSnapshot): QuotaWindow[] {
 
 function describeWindow(pool: QuotaWindow) {
   const reset = pool.resetsAt && new Date(pool.resetsAt);
-  const time = reset && Number.isFinite(reset.getTime()) ? reset.toLocaleString(locale()) : t("未提供");
+  // Old caches and unrecognized local zones may still contain ambiguous CST.
+  const time = pool.resetsAt && /\sCST$/i.test(pool.resetsAt) ? pool.resetsAt :
+    reset && Number.isFinite(reset.getTime()) ? reset.toLocaleString(locale()) : t("未提供");
   return t("{period} 剩余 {value}", { period: pool.label, value: pool.value === null ? t("未知") : Math.round(pool.value) + "%" })
     + " · " + t("重置时间 {time}", { time });
 }

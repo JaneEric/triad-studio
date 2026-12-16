@@ -1,6 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
+export interface CodexNotice {
+  id: string;
+  ts: string;
+  status: "failed" | "cancelled";
+  missingReport?: boolean;
+}
+
 export interface AttachmentRef {
   id: string;
   name: string;
@@ -20,6 +27,8 @@ export interface InterventionRecord {
   attachments?: AttachmentRef[];
   routedTo?: "direct" | "codex" | "claude";
   geminiReply?: string;
+  geminiModel?: string;
+  restarted?: boolean;
   geminiTs?: string;
   consultTs?: string;
   dispatchTs?: string;
@@ -30,7 +39,7 @@ export interface InterventionRecord {
   ownerPid?: number;
   replyMarkdown?: string;
   model?: string;
-  status?: "running" | "completed" | "blocked" | "failed";
+  status?: "running" | "completed" | "blocked" | "failed" | "cancelled";
   resultTs?: string;
   error?: string;
 }
@@ -98,13 +107,17 @@ export function mergeInterventions(conversation: ParsedConversation, records: In
     const ts = record.resultTs || record.ts;
     if (record.target === "gemini") {
       if (record.geminiReply) {
-        blocks.push({ type: "final_markdown", id: `${record.id}-gemini`, agent: "gemini", model: "gemini-4-neon-high", markdown: record.geminiReply, ts: record.geminiTs || ts });
+        blocks.push({ type: "final_markdown", id: `${record.id}-gemini`, agent: "gemini", model: record.geminiModel || "", markdown: record.geminiReply, ts: record.geminiTs || ts });
       }
       if (record.replyMarkdown) {
         blocks.push({ type: "final_markdown", id: `${record.id}-reply`, agent: "claude", model: record.model || "claude-opus-5-5-medium", markdown: record.replyMarkdown, ts: record.consultTs || ts });
       }
     } else if (record.target === "claude" && record.replyMarkdown) {
       blocks.push({ type: "final_markdown", id: `${record.id}-reply`, agent: "claude", model: record.model || "", markdown: record.replyMarkdown, ts: record.consultTs || ts });
+    }
+    if (record.restarted) {
+      blocks.push({ type: "guard_notice", id: record.id + "-restart", code: 0, agent: "codex",
+        title: "已重新启动 Codex", message: "上次启动未建立会话，本轮使用新的 Codex 会话。", ts: record.dispatchTs || ts });
     }
     if (record.acceptance) {
       const { text, model, ts } = record.acceptance;
@@ -201,6 +214,8 @@ export function parseCodexJobConversation(jobDir: string, jobId: string): Parsed
     createdAt?: string;
     finishedAt?: string;
     studioResumeId?: string;
+    missingReport?: boolean;
+    studioNotices?: CodexNotice[];
     studioReplies?: Array<{ id: string; markdown: string; ts: string }>;
   };
 
@@ -378,6 +393,16 @@ export function parseCodexJobConversation(jobDir: string, jobId: string): Parsed
 
   flushDiffs();
 
+  const notices = [...meta.studioNotices ?? []];
+  if (meta.missingReport) {
+    notices.push({ id: meta.studioResumeId || jobId, status: "failed", missingReport: true,
+      ts: meta.finishedAt || fs.statSync(metaPath).mtime.toISOString() });
+  }
+  for (const notice of notices) {
+    blocks.push({ type: "guard_notice", id: "notice-" + notice.id, code: 1, agent: "codex",
+      title: notice.status === "failed" ? "任务失败" : "已取消", ts: notice.ts,
+      message: notice.missingReport ? "本轮没有生成执行报告，未进行复核。" : meta.summary || jobId });
+  }
   for (const reply of meta.studioReplies ?? []) {
     blocks.push({ id: "final-" + reply.id, type: "final_markdown", agent: "codex", model,
       markdown: reply.markdown, ts: reply.ts });

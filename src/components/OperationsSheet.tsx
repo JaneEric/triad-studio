@@ -14,6 +14,7 @@ interface OperationsSheetProps {
   open: boolean;
   initialTab: "codex" | "claude";
   defaultCwd?: string;
+  failedCodexRounds: number;
   snapshot: StudioSnapshot;
   onClose: () => void;
   onSuccess: (message: string, focusId?: string) => void;
@@ -30,6 +31,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
   open,
   initialTab,
   defaultCwd,
+  failedCodexRounds,
   snapshot,
   onClose,
   onSuccess
@@ -39,10 +41,6 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab, open]);
-
-  const failedCodexRounds = snapshot.ledger.filter(
-    (e) => !e.simulated && e.channel === "codex" && e.status === "failed"
-  ).length;
 
   const handleCodexSubmit = async (spec: TaskSpec) => {
     const promptLines = [
@@ -60,7 +58,8 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        cwd: spec.workingDirectory || "~/Documents/triad-studio",
+        cwd: spec.workingDirectory.trim(),
+        priority: spec.priority,
         domain: spec.domain || "coding",
         summary: spec.goal,
         prompt: promptLines,
@@ -89,7 +88,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        cwd: spec.workingDirectory || "~/Documents/triad-studio",
+        cwd: spec.workingDirectory.trim(),
         reason: cliReason,
         summary: `${spec.reason ? t(spec.reason) : "Claude"}：${spec.question.slice(0, 32)}`,
         prompt: composed
@@ -99,7 +98,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
     if (!res.ok || !data.ok) {
       throw new Error(systemText(data.error || "") || t("请示失败"));
     }
-    onSuccess(t("Claude 顾问已回复"));
+    onSuccess(t("Claude 顾问已回复"), data.consultId);
     onClose();
   };
 
@@ -123,7 +122,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
                 <TaskSpecComposer
                   key={`codex-${defaultCwd || "default"}`}
                   defaultValue={{
-                    workingDirectory: defaultCwd || "~/Documents/triad-studio",
+                    workingDirectory: defaultCwd ?? "",
                     domain: "coding",
                     verifyCommand: "npm run typecheck && npm run build"
                   }}
@@ -142,7 +141,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
                 <ConsultComposer
                   key={`claude-${defaultCwd || "default"}`}
                   defaultValue={{
-                    workingDirectory: defaultCwd || "~/Documents/triad-studio"
+                    workingDirectory: defaultCwd ?? ""
                   }}
                   failedRounds={failedCodexRounds}
                   onSubmit={handleClaudeSubmit}

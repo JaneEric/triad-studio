@@ -17,10 +17,11 @@ export interface InterventionRecord {
   text: string;
   routedTo?: "direct" | "codex" | "claude";
   geminiReply?: string;
+  geminiModel?: string;
   linkedJobId?: string;
   replyMarkdown?: string;
   model?: string;
-  status?: "running" | "completed" | "blocked" | "failed";
+  status?: "running" | "completed" | "blocked" | "failed" | "cancelled";
   resultTs?: string;
   error?: string;
 }
@@ -158,7 +159,9 @@ export function ConversationStream({ blocks, agent = "codex", model, running }: 
   return <div className="cs-stream">
     {blocks.map((block) => {
       const speaker = block.type === "user_message" ? "user" : block.type === "guard_notice" ? block.agent || (block.code === 42 ? "claude" : agent) : "agent" in block ? block.agent : "codex";
-      const author = speaker + "/" + (block.worker || "");
+      // Queued questions can produce adjacent replies from different Gemini models.
+      const replyModel = speaker === "gemini" && block.type === "final_markdown" ? block.model : "";
+      const author = speaker + "/" + (block.worker || "") + "/" + replyModel;
       const newTurn = previous !== author;
       previous = author;
       const subtitle = (block.worker && displayLog(block.worker)) || (block.type === "final_markdown" ? block.model : speaker === agent ? model : undefined);

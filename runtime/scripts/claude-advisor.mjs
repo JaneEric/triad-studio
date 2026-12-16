@@ -179,8 +179,8 @@ function runAgyConsult({ model, effort, fullAccess, prompt, cwd, timeoutSeconds 
       child.kill("SIGTERM");
     }, timeoutSeconds * 1000);
 
-    child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
-    child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+    child.stdout.setEncoding("utf8").on("data", (d) => { stdout += d; });
+    child.stderr.setEncoding("utf8").on("data", (d) => { stderr += d; });
 
     child.on("error", (err) => {
       clearTimeout(timer);

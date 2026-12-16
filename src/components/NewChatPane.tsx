@@ -1,24 +1,26 @@
 import { useRef, useState } from "react";
 import { t, systemText } from "../i18n";
-import type { AttachmentRef } from "../types";
+import type { AttachmentRef, LedgerEntry } from "../types";
 import { Icon, LoadingLabel } from "../ui";
 import { MultimodalComposer } from "./MultimodalComposer";
 
 export interface ChatDraft {
   id: string;
   cwd: string;
+  manual: boolean;
+  created?: LedgerEntry;
 }
 
 interface Props {
   draft: ChatDraft;
+  onUpdate: (patch: Partial<ChatDraft>) => void;
   onCancel: () => void;
   onRefresh: () => void;
 }
 
-export function NewChatPane({ draft, onCancel, onRefresh }: Props) {
+export function NewChatPane({ draft, onUpdate, onCancel, onRefresh }: Props) {
   const pane = useRef<HTMLElement>(null);
-  const [cwd, setCwd] = useState(draft.cwd);
-  const [manual, setManual] = useState(!!draft.cwd);
+  const { cwd, manual } = draft;
   const [name, setName] = useState("");
   const [choosing, setChoosing] = useState(false);
   const [sending, setSending] = useState(false);
@@ -27,7 +29,7 @@ export function NewChatPane({ draft, onCancel, onRefresh }: Props) {
   const locked = choosing || sending;
 
   function switchMode(usePath: boolean) {
-    setManual(usePath);
+    onUpdate({ manual: usePath });
     setError("");
   }
 
@@ -40,9 +42,9 @@ export function NewChatPane({ draft, onCancel, onRefresh }: Props) {
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error();
-      if (result.cwd) { setCwd(result.cwd); setManual(true); }
+      if (result.cwd) onUpdate({ cwd: result.cwd, manual: true });
     } catch {
-      setManual(true);
+      onUpdate({ manual: true });
       setError(t("无法打开文件夹选择器"));
     } finally { setChoosing(false); }
   }
@@ -67,13 +69,16 @@ export function NewChatPane({ draft, onCancel, onRefresh }: Props) {
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(systemText(result.error || "") || t("发送消息失败"));
+      if (result.entry?.id === draft.id) onUpdate({ created: result.entry });
+      // Stay locked until App mounts the existing conversation, even with
+      // an older server that supplies the entry only in a subsequent snapshot.
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("发送消息失败"));
-      return false;
-    } finally {
       inFlight.current = false;
       setSending(false);
+      return false;
+    } finally {
       onRefresh();
     }
   }
@@ -93,7 +98,7 @@ export function NewChatPane({ draft, onCancel, onRefresh }: Props) {
           <Icon name="folder" />
           {manual ? <input key="path" type="text" aria-label={t("项目目录")} disabled={locked}
             autoFocus={!cwd} value={cwd} spellCheck={false} placeholder="~/Documents/…"
-            onChange={e => { setCwd(e.target.value); setError(""); }} />
+            onChange={e => { onUpdate({ cwd: e.target.value }); setError(""); }} />
           : <input key="name" type="text" aria-label={t("项目名称（选填）")} disabled={locked}
             value={name} maxLength={48} placeholder={t("项目名称（选填）")}
             onChange={e => { setName(e.target.value); setError(""); }} />}

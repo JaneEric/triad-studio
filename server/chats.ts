@@ -51,6 +51,22 @@ export function projectFolder(input: string, name: string) {
   throw new Error("添加项目失败");
 }
 
+export function operationFolder(input: unknown, allowStandaloneConsult: boolean) {
+  try {
+    if (typeof input === "string" && input.trim()) {
+      return { ok: true, cwd: projectFolder(input, "") } as const;
+    }
+    if (allowStandaloneConsult && (input === undefined || typeof input === "string")) {
+      const cwd = path.join(projectsRoot, "Consultations");
+      fs.mkdirSync(cwd, { recursive: true });
+      return { ok: true, cwd } as const;
+    }
+    throw new Error("请填写完整的文件夹路径");
+  } catch (error) {
+    return { ok: false, error: error instanceof Error && !("code" in error) ? error.message : "添加项目失败" } as const;
+  }
+}
+
 interface Chat {
   pid?: number;
   id: string;

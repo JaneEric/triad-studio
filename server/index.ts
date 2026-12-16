@@ -1,6 +1,7 @@
 import { recoverDeliveries } from "./delivery.js";
 import { enqueueTurn } from "./turns.js";
-import { chatId, chooseProjectFolder, projectFolder, readChat } from "./chats.js";
+import { DispatchQueue } from "./dispatchQueue.js";
+import { chatId, chooseProjectFolder, projectFolder, readChat, operationFolder } from "./chats.js";
 import { canDictate, transcribe } from "./dictation.js";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -43,6 +44,7 @@ const DIST_DIR = path.resolve(__dirname, "..", "dist");
 
 const PORT = Number(process.env.PORT || readConfig().studioPort || 4325);
 const HOST = "127.0.0.1";
+const dispatchQueue = new DispatchQueue();
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -100,26 +102,22 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown) {
   res.end(body);
 }
 
+class BodyError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
 async function readBody(req: http.IncomingMessage, maxBytes = 256 * 1024): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    let raw = "";
-    req.on("data", (chunk) => {
-      raw += chunk.toString("utf8");
-      if (raw.length > maxBytes) {
-        req.destroy();
-        reject(new Error("Payload too large"));
-      }
-    });
-    req.on("end", () => {
-      if (!raw.trim()) return resolve({});
-      try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(new Error("Invalid JSON"));
-      }
-    });
-    req.on("error", reject);
-  });
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes) throw new BodyError(413, "Payload too large");
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8");
+  if (!raw.trim()) return {};
+  try { return JSON.parse(raw); }
+  catch { throw new BodyError(400, "Invalid JSON"); }
 }
 
 function serveStatic(reqPath: string, res: http.ServerResponse) {
@@ -403,11 +401,14 @@ const server = http.createServer(async (req, res) => {
         taskId, taskType: String(body.taskType), cwd: body.cwd as string | undefined, record,
         summary: (body.taskSummary as string | undefined)?.trim() || conversation.title,
         initial: starting ? { cwd: String(body.cwd), model: readConfig().gemini.model } : undefined,
-        workerId: body.workerId as string | undefined,
+        workerId: (body.workerId as string | undefined) ?? thread?.entry.runningCodexIds?.[0],
         changed: () => void pushLatest(false)
       });
       if (body.respondAsync === true) {
-        sendJson(res, 202, { ok: true, interventionId: record.id });
+        // The durable entry is already available. Don't wait for a quota refresh
+        // before letting the composer switch from creation to follow-up messages.
+        sendJson(res, 202, { ok: true, interventionId: record.id,
+          entry: starting ? conversationTarget(taskId)?.entry : undefined });
       } else {
         const answer = await result;
         sendJson(res, answer.ok ? 200 : 500, { ...answer, interventionId: record.id });
@@ -421,7 +422,8 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 400, { ok: false, error: "无效任务标识" });
         return;
       }
-      const result = await cancelCodexTask(id);
+      const body = await readBody(req) as { executionId?: string };
+      const result = await cancelCodexTask(id, body?.executionId);
       void pushLatest(false);
       sendJson(res, result.ok ? 200 : 500, result);
       return;
@@ -474,18 +476,26 @@ const server = http.createServer(async (req, res) => {
         summary?: string;
         prompt?: string;
         write?: boolean;
+        priority?: "normal" | "high";
       };
       if (!body.summary?.trim() || !body.prompt?.trim()) {
         sendJson(res, 400, { ok: false, error: "缺少必填的 summary 或 prompt" });
         return;
       }
-      const result = await dispatchCodexTask({
-        cwd: body.cwd,
+      if (body.priority !== undefined && !["normal", "high"].includes(body.priority)) {
+        sendJson(res, 400, { ok: false, error: "无效优先级" });
+        return;
+      }
+      const priority = body.priority ?? "normal";
+      const folder = operationFolder(body.cwd, false);
+      if (!folder.ok) return sendJson(res, 400, folder);
+      const result = await dispatchQueue.submit(priority, () => dispatchCodexTask({
+        cwd: folder.cwd, priority,
         domain: body.domain,
-        summary: body.summary.trim(),
-        prompt: body.prompt.trim(),
+        summary: body.summary!.trim(),
+        prompt: body.prompt!.trim(),
         write: Boolean(body.write)
-      });
+      }));
       void pushLatest(false);
       sendJson(res, result.ok ? 200 : 500, result);
       return;
@@ -503,8 +513,10 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 400, { ok: false, error: "缺少必填的 summary 或 prompt" });
         return;
       }
+      const folder = operationFolder(body.cwd, true);
+      if (!folder.ok) return sendJson(res, 400, folder);
       const result = await startClaudeConsult({
-        cwd: body.cwd,
+        cwd: folder.cwd,
         reason: body.reason || "aesthetic",
         summary: body.summary.trim(),
         prompt: body.prompt.trim(),
@@ -531,7 +543,7 @@ const server = http.createServer(async (req, res) => {
 
     serveStatic(pathname, res);
   } catch (err) {
-    sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+    sendJson(res, err instanceof BodyError ? err.status : 500, { error: err instanceof Error ? err.message : String(err) });
   }
 });
 

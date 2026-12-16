@@ -1,5 +1,5 @@
-import { conversationTarget, dispatchCodexTask, orchestrateViaGemini, readConversation,
-  resumeCodexTaskInPlace, saveIntervention, startClaudeConsult } from "./collectors.js";
+import { conversationTarget, currentStopClock, dispatchCodexTask, failedLaunchMode, orchestrateViaGemini, readConversation,
+  resumeCodexTaskInPlace, saveIntervention, startClaudeConsult, stoppedSince } from "./collectors.js";
 import { watchDelivery } from "./delivery.js";
 import type { InterventionRecord } from "./streamParser.js";
 
@@ -21,6 +21,7 @@ interface Input {
 export function enqueueTurn(input: Input) {
   const { taskId, record, initial, changed } = input;
   const previous = queues.get(taskId);
+  const submitted = currentStopClock();
   record.ownerPid = process.pid;
   const save = (patch: Partial<InterventionRecord>) => {
     Object.assign(record, patch, { resultTs: new Date().toISOString() });
@@ -31,7 +32,7 @@ export function enqueueTurn(input: Input) {
   changed();
   const result = (previous ?? Promise.resolve()).then(async () => {
     if (previous) save({ queued: false });
-    return runTurn(input, save);
+    return runTurn(input, save, submitted);
   }).catch(error => {
     const message = error instanceof Error ? error.message : String(error);
     save({ status: "failed", error: message });
@@ -44,12 +45,22 @@ export function enqueueTurn(input: Input) {
   return result;
 }
 
-async function runTurn(input: Input, save: (patch: Partial<InterventionRecord>) => void) {
+async function runTurn(input: Input, save: (patch: Partial<InterventionRecord>) => void, submitted: number) {
   const { taskId, taskType, record, summary, cwd, changed } = input;
   const { text, target, id: turnId, attachments = [] } = record;
   const withAttachments = (prompt: string) => attachments.every(file => prompt.includes(file.path)) ? prompt :
     prompt + "\n\n# 附带附件\n" + attachments.map(a => `- [${a.kind}] ${a.name} (${a.mimeType}, ${a.size}B): ${a.path}`).join("\n");
   const thread = conversationTarget(taskId);
+  const selected = input.workerId || thread?.codexId || (taskType === "codex-job" ? taskId : undefined);
+  const stopped = () => selected && stoppedSince(selected, submitted);
+  const cancel = () => {
+    save({ status: "cancelled" });
+    return { ok: false, error: "已取消" };
+  };
+  if (stopped()) return cancel();
+  const restart = selected && thread?.members.some(m => m.id === selected && m.status === "failed")
+    ? failedLaunchMode(selected) : undefined;
+  const jobId = restart ? undefined : selected;
   const conversation = readConversation(taskType, taskId, true);
   const later = new Set(thread?.turns.filter(t => t.queued || t.id === turnId).map(t => t.id));
   const context = conversation.blocks.flatMap(block => {
@@ -58,11 +69,12 @@ async function runTurn(input: Input, save: (patch: Partial<InterventionRecord>) 
     if (block.type === "user_message" && block.id !== turnId && !later.has(block.id)) return [`用户:\n${withPriorFiles(block)}`];
     return [];
   }).join("\n\n").slice(-24000);
-  const jobId = input.workerId || thread?.codexId || (taskType === "codex-job" ? taskId : undefined);
   const decision = target === "gemini" ? await orchestrateViaGemini({
     cwd, summary, context, turnId, userText: withAttachments(text), hasAttachments: !!attachments.length,
     isCodexJob: !!jobId, isRunning: !!jobId && !!thread?.entry.runningCodexIds?.includes(jobId)
   }) : undefined;
+  if (decision) record.geminiModel = decision.model;
+  if (stopped()) return cancel();
   if (decision && !decision.ok) {
     save({ status: "failed", error: decision.error });
     return { ok: false, error: decision.error };
@@ -85,6 +97,10 @@ async function runTurn(input: Input, save: (patch: Partial<InterventionRecord>) 
         ? question + "\n请只读评审，给出关键取舍和能直接落地的建议，限 200 字。不改文件，不执行命令。"
         : question) });
     const ok = result.ok && !!result.output.trim();
+    if (stopped()) {
+      record.linkedConsultId = result.consultId;
+      return cancel();
+    }
     const error = ok ? undefined : result.error || "顾问未返回有效意见";
     const proceed = reviewFirst && ok;
     save({ linkedConsultId: result.consultId, status: !ok ? "failed" : proceed ? "running" : "completed",
@@ -108,8 +124,10 @@ async function runTurn(input: Input, save: (patch: Partial<InterventionRecord>) 
     const result = launched ? { ok: true, jobId: launched.id, error: undefined } : jobId
       ? await resumeCodexTaskInPlace({ jobId, cwd, turnId, prompt: codexPrompt, onFinished: changed })
       : await dispatchCodexTask({ cwd, turnId, summary: decision?.codexSummary || text.slice(0, 120),
-          prompt: codexPrompt, write: true });
+          prompt: codexPrompt, write: restart !== "read-only" });
+    if (stopped()) return cancel();
     save({ routedTo: "codex", geminiReply: reply, dispatchTs: reviewFirst ? new Date().toISOString() : undefined,
+      restarted: !!restart && result.ok,
       linkedJobId: result.jobId === taskId ? undefined : result.jobId ?? undefined,
       status: result.ok ? "completed" : "failed", error: result.error });
     if (reviewFirst && result.ok && result.jobId) watchDelivery(taskId, result.jobId, record, changed);

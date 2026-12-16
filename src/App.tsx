@@ -9,7 +9,7 @@ import { InlineQuotaStrip } from "./components/InlineQuotaStrip";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { useTaskUnread } from "./components/useTaskUnread";
 import { TaskListPane } from "./components/TaskListPane";
-import type { StudioConfig, StudioSnapshot } from "./types";
+import type { LedgerEntry, StudioConfig, StudioSnapshot } from "./types";
 import {
   AgentLogo, Tooltip,
   CommandPalette,
@@ -33,6 +33,10 @@ export default function App() {
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const [mobilePane, setMobilePane] = useState<"list" | "conversation">("list");
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
+  // A slower HTTP response can arrive after a WebSocket update for a new chat.
+  const receiveSnapshot = useCallback((next: StudioSnapshot) => {
+    setSnapshot(prev => prev && prev.generatedAt > next.generatedAt ? prev : next);
+  }, []);
   const { unread, markRead } = useTaskUnread(snapshot?.ledger);
   const [connected, setConnected] = useState(false);
   const [refreshingQuota, setRefreshingQuota] = useState(false);
@@ -40,6 +44,7 @@ export default function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedWorker, setSelectedWorker] = useState<string>();
   const [draft, setDraft] = useState<ChatDraft | null>(null);
+  const [createdEntry, setCreatedEntry] = useState<LedgerEntry>();
   const [collapsed, setCollapsed] = useState(() => storedPreference("studio-sidebar-collapsed", "false") === "true");
   const railToggle = useRef<HTMLButtonElement>(null);
   const toggleLabel = t(collapsed ? "展开侧栏" : "收起侧栏");
@@ -100,11 +105,11 @@ export default function App() {
       const res = await fetch(`/api/snapshot${forceQuota ? "?forceQuota=1" : ""}`);
       if (!res.ok) throw new Error(t("连接工作台失败"));
       const next = await res.json() as StudioSnapshot;
-      setSnapshot(next);
+      receiveSnapshot(next);
       setLoadError("");
       return next;
     } catch (cause) { setLoadError(cause instanceof Error ? cause.message : t("加载失败")); }
-  }, []);
+  }, [receiveSnapshot]);
 
   useEffect(() => {
     void fetchSnapshot(false);
@@ -122,7 +127,7 @@ export default function App() {
         try {
           const msg = JSON.parse(ev.data);
           if (msg.type === "snapshot" && msg.data) {
-            setSnapshot(msg.data as StudioSnapshot);
+            receiveSnapshot(msg.data as StudioSnapshot);
           }
         } catch {
           // Ignore malformed WS message
@@ -140,15 +145,12 @@ export default function App() {
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [fetchSnapshot]);
+  }, [fetchSnapshot, receiveSnapshot]);
 
   useEffect(() => {
     if (!snapshot) return;
-    setSelectedTaskId(id => {
-      const known = snapshot.ledger.some(entry => entry.id === id || entry.detailSource?.id === id)
-        || snapshot.activeRuns.some(run => run.id === id);
-      return known ? id : snapshot.ledger[0]?.id ?? snapshot.activeRuns[0]?.id ?? null;
-    });
+    setSelectedTaskId(id => id ?? snapshot.ledger[0]?.id ?? snapshot.activeRuns[0]?.id ?? null);
+    setCreatedEntry(entry => entry && snapshot.ledger.some(item => item.id === entry.id) ? undefined : entry);
   }, [snapshot]);
 
   const handleRefreshQuota = useCallback(async () => {
@@ -156,13 +158,13 @@ export default function App() {
     try {
       const res = await fetch("/api/quota/refresh", { method: "POST" });
       if (!res.ok) throw new Error(t("刷新额度失败"));
-      setSnapshot((await res.json()) as StudioSnapshot);
+      receiveSnapshot((await res.json()) as StudioSnapshot);
       notify(t("额度已更新"));
     } catch (cause) { notify(cause instanceof Error ? cause.message : t("刷新额度失败"), "!"); }
     finally {
       setRefreshingQuota(false);
     }
-  }, [notify]);
+  }, [notify, receiveSnapshot]);
 
   const openOps = useCallback((tab: "codex" | "claude", cwd?: string) => {
     setSettingsOpen(false);
@@ -172,15 +174,18 @@ export default function App() {
   }, []);
 
   const startChat = useCallback((cwd = "") => {
-    setDraft(current => current?.cwd === cwd ? current : { id: "chat-" + crypto.randomUUID(), cwd });
+    setDraft(current => current?.cwd === cwd && current.manual === !!cwd ? current
+      : { id: "chat-" + crypto.randomUUID(), cwd, manual: !!cwd });
     setMobilePane("conversation");
   }, []);
 
   // A snapshot can arrive before the first request returns. Only open this
   // conversation if the user is still in the draft that created it.
   useLayoutEffect(() => {
-    if (!draft || !snapshot?.ledger.some(entry => entry.id === draft.id)) return;
+    if (!draft || (!draft.created && !snapshot?.ledger.some(entry => entry.id === draft.id))) return;
+    setCreatedEntry(draft.created);
     setSelectedTaskId(draft.id);
+    setSelectedWorker(undefined);
     setDraft(null);
   }, [snapshot, draft]);
 
@@ -203,17 +208,20 @@ export default function App() {
     setMobilePane("conversation");
   };
   // An active run can arrive before its ledger entry, or be linked by detailSource.id.
-  const selectedRun = snapshot?.activeRuns.find(run => run.id === selectedTaskId);
+  const selectedRun = snapshot?.activeRuns.find(run => run.id === selectedTaskId)
+    ?? snapshot?.activeRuns.find(run => run.conversationId === selectedTaskId && (!selectedWorker || run.id === selectedWorker));
   const selectedEntry = snapshot?.ledger.find(entry => entry.id === selectedTaskId || entry.detailSource?.id === selectedTaskId)
-    ?? (selectedRun ? null : snapshot?.ledger[0] ?? null);
+    ?? (createdEntry?.id === selectedTaskId ? createdEntry : null)
+    ?? (selectedTaskId === null ? snapshot?.ledger[0] ?? null : null);
+  const operationCwd = draft ? (draft.manual ? draft.cwd.trim() : "") : selectedEntry?.cwd ?? selectedRun?.cwd;
 
   const commands = useMemo<CommandItem[]>(() => [
     { id: "new-chat", label: t("新对话"), keywords: "new chat 新建对话 添加项目", icon: <Icon name="plus" />, onSelect: () => startChat(), disabled: !snapshot },
-    { id: "dispatch", label: t("新建结构化任务单"), keywords: "codex task 派单", icon: <AgentLogo agent="codex" size="md" />, onSelect: () => openOps("codex"), disabled: !snapshot },
-    { id: "consult", label: t("请示 Claude"), keywords: "claude consult", icon: <AgentLogo agent="claude" size="md" />, onSelect: () => openOps("claude"), disabled: !snapshot },
+    { id: "dispatch", label: t("新建结构化任务单"), keywords: "codex task 派单", icon: <AgentLogo agent="codex" size="md" />, onSelect: () => openOps("codex", operationCwd), disabled: !snapshot },
+    { id: "consult", label: t("请示 Claude"), keywords: "claude consult", icon: <AgentLogo agent="claude" size="md" />, onSelect: () => openOps("claude", operationCwd), disabled: !snapshot },
     { id: "settings", label: t("设置"), keywords: "settings background language access models 语言 語言 背景 权限 權限 模型", icon: <Icon name="sliders" size="md" />, onSelect: () => setSettingsOpen(true) },
     { id: "refresh", label: t("刷新额度"), keywords: "quota refresh", icon: <Icon name="refresh" size="md" />, onSelect: handleRefreshQuota, disabled: refreshingQuota || !snapshot }
-  ], [startChat, openOps, handleRefreshQuota, refreshingQuota, snapshot, language]);
+  ], [startChat, openOps, operationCwd, handleRefreshQuota, refreshingQuota, snapshot, language]);
 
   return (
     <div className="sp-shell s-ui" data-wallpaper={wallpaper} data-collapsed={collapsed}>
@@ -279,7 +287,8 @@ export default function App() {
           }}
           onLostPointerCapture={() => { drag.current = null; }}
           onPointerCancel={() => { drag.current = null; }} />
-        {draft ? <NewChatPane key={draft.id} draft={draft} onCancel={() => setDraft(null)} onRefresh={() => void fetchSnapshot(false)} />
+        {draft ? <NewChatPane key={draft.id} draft={draft} onCancel={() => setDraft(null)} onRefresh={() => void fetchSnapshot(false)}
+            onUpdate={patch => setDraft(current => current?.id === draft.id ? { ...current, ...patch } : current)} />
           : <ConversationPane key={selectedEntry?.id ?? selectedRun?.id ?? "empty"} entry={selectedEntry} activeRun={selectedRun}
               refreshKey={snapshot.generatedAt} onChanged={() => void fetchSnapshot(false)}
               runs={snapshot.activeRuns} selectedWorker={selectedWorker} onSelectWorker={setSelectedWorker}
@@ -289,7 +298,9 @@ export default function App() {
       {settingsOpen && <SettingsPanel anchor={settingsTrigger} onClose={() => setSettingsOpen(false)}
         wallpaper={wallpaper} onWallpaperChange={setWallpaper}
         config={snapshot?.config} onConfigSaved={handleConfigSaved} onNotify={notify} />}
-      {snapshot && <OperationsSheet open={opsOpen} initialTab={opsTab} defaultCwd={opsCwd ?? selectedEntry?.cwd} snapshot={snapshot} onClose={() => setOpsOpen(false)} onSuccess={(msg, focusId) => {
+      {snapshot && opsOpen && <OperationsSheet open={opsOpen} initialTab={opsTab} defaultCwd={opsCwd}
+        failedCodexRounds={draft ? 0 : selectedEntry?.failedCodexRounds ?? 0}
+        snapshot={snapshot} onClose={() => setOpsOpen(false)} onSuccess={(msg, focusId) => {
         notify(msg);
         if (focusId) selectTask(focusId);
         void fetchSnapshot(false);
