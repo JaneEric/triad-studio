@@ -117,7 +117,8 @@ export async function localStudio() {
       child.kill()
       await once(child,'exit')
     }
-    fs.rmSync(home,{recursive:true,force:true})
+    // A quota helper can finish writing its cache just after the server exits.
+    fs.rmSync(home,{recursive:true,force:true,maxRetries:5,retryDelay:100})
   }
   try {
     await once(child.stdout,'data',{signal:AbortSignal.timeout(6000)})
