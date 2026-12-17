@@ -1,64 +1,52 @@
 # Triad Studio
 
-[简体中文](README.md) · [Download v0.2.0](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0) · [Changelog (中文)](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[简体中文](README.md) · [Download v0.3.0](https://github.com/JaneEric/triad-studio/releases/tag/v0.3.0) · [Changelog in Chinese](CHANGELOG.md) · [Compare with v0.2.0](https://github.com/JaneEric/triad-studio/compare/v0.2.0...v0.3.0)
 
-Talk to Gemini in one local workspace. It can answer directly, ask Claude for design or architecture advice, dispatch coding tasks to Codex, or ask for a review before implementation. In that last flow, Gemini also checks the execution report against your request.
+**Run your AI command-line tools in one local workspace.** Start with a single CLI or assign coordination, review and execution to different tools. Follow the conversation, commands and results in one place.
 
-## What's changed in v0.2.0
+![Triad Studio role settings with an example Gemini, Claude AGY and Codex team](docs/images/settings.png)
 
-- **Priority now affects launch order.** Press `⌘K` to open a structured task, check its folder and choose high priority. It starts before pending standard tasks. Running jobs continue uninterrupted.
-- **Ask Claude without a project.** Leave the working directory blank to use a separate folder. Troubleshooting becomes available after two failed Codex rounds in the current conversation.
-- **Stop and resume reliably.** Stale instructions cannot restart a stopped task. If launch failed before a session existed, retry in the same conversation. Gemini skips review when the current run produced no report.
-- **Find older work.** The history list now includes conversations beyond the most recent 120. This release also fixes split Unicode messages and ambiguous quota reset times.
+## Changes since v0.2.0
 
-[Compare the 0.1.0 source with v0.2.0](https://github.com/JaneEric/triad-studio/compare/dd4d66cdfc570628f90423f1b25468e5b54ef217...v0.2.0)
+- **Windows startup** via `start.bat`, with a shared `npm run studio` command for Windows and macOS.
+- **Flexible roles** replace the fixed lineup. Link tools in the first-run guide or in Settings. Drag them onto roles and choose when to request a review.
+- **Quota handling** shows 5H and Total windows where available. A reviewer can skip, switch models or ask. An executor can hand off once per turn. Changes to the write policy require confirmation.
+- **Conversation controls** group consecutive commands, show failures and let you override the executor, model, effort and review preference for one message.
+- **Schedules** accept minute intervals or five-field local cron expressions. The server must stay running. Tasks default to read-only, offer manual catch-up and pause after three consecutive failures.
+- **Workspace tools** include four starter prompts, a read-only Skills and MCP inventory and a local diagnostic preview. Press `⌘K` or `Ctrl+K` to open the command palette.
 
-**Upgrading an existing installation?** Stop running tasks, then stop the server with Control + C. Back up your project folders and `~/.triad-studio/`. Download `triad-studio.zip` and its checksum from the [release page](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0). Run `shasum -a 256 -c triad-studio.zip.sha256` in the download folder. Extract the verified ZIP into a new folder and run the four installation commands below from there. Keep the old folder until you have checked your conversations and settings.
+## Start locally
 
-![Triad Studio website showing a simulated portfolio redesign](docs/images/overview.png)
-
-## Run on macOS
-
-### Ask an agent to set up Triad Studio
-
-Copy the whole prompt into your preferred AI assistant. An agent with access to your Mac’s terminal can run the setup. A chat assistant can walk you through it. Triad Studio uses your existing CLI sign-ins, so you don’t need a separate account.
-
-```text
-Help me install and start Triad Studio on this Mac.
-If you can't run commands on my Mac, guide me one step at a time and wait for my reply.
-
-1. Use the source folder I provide, or download the project into a new folder without overwriting files.
-   https://github.com/JaneEric/triad-studio
-2. Read docs/install.md. Check for Node.js 24, npm, Antigravity CLI (agy) and Codex CLI (codex).
-   Follow the official instructions for missing tools. Keep my settings and ask before using admin privileges.
-3. Check for Gemini and Claude with agy models. Run codex login status.
-   Reuse existing sign-ins. If needed, pause for me to complete agy login or codex login, then check again.
-   Never read or ask for passwords, verification codes, keys or credential files. Skip model test requests.
-4. In the project root, run npm ci, npm run doctor, npm run build and npm start in order.
-   Keep the service local. If port 4325 is busy, use a free port, for example PORT=4335 npm start.
-5. Check the home page and verify that /api/health identifies the service as triad-studio.
-   Report the working URL, model checks and how to stop and restart. Explain any blockers and the next step.
-```
-
-### Manual installation
-
-Install [Node.js 24](https://nodejs.org/en/download), [Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) and [Codex CLI](https://developers.openai.com/codex/cli/). Sign in with `agy login` and `codex login`. Check `agy models` for both Gemini and Claude, then run `codex login status`. Model availability and charges depend on your accounts.
-
-From the source directory, run the following commands.
+1. Install Node.js 24 or later and npm. Sign in to at least one supported CLI. The dispatch runtime is included.
+2. Download [triad-studio.zip and its SHA-256 file](https://github.com/JaneEric/triad-studio/releases/tag/v0.3.0). For upgrades, stop tasks and the old server first. Back up your projects and the `.triad-studio` folder in your home directory. Extract the archive to a new location.
+3. Run the following command from the folder containing `package.json`, or double-click `start.bat` on Windows.
 
 ```sh
-npm ci
-npm run doctor
-npm run build
-npm start
+npm run studio
 ```
 
-Open [the workspace](http://127.0.0.1:4325/). Review language, models and permissions in Settings. Start a new chat and choose a trusted folder, or enter a project name to create a directory under `~/Documents/Triad Studio/` when you send your first message. Try asking for a portfolio layout review followed by a working HTML prototype. The UI supports English and three Chinese locales. Some model instructions and responses use Chinese.
+4. Open [the workspace](http://127.0.0.1:4325/), click **Link** for a CLI and review roles, model access and permissions. Use a disposable project for your first task. Stop active tasks before pressing `Ctrl+C` in the terminal.
 
-Stop jobs before stopping the server with Control + C. Use `PORT=4335 npm start` if the default port is busy. Set `AGY_BIN` or `CODEX_BIN` to absolute executable paths if needed. Run `npm run site` for the independent Chinese site and interactive examples at [localhost](http://127.0.0.1:4390/).
+![The new conversation screen with four starter prompts, shown with demo data](docs/images/new-chat.png)
 
-## Trust boundaries
+Run `npm run doctor` after installing dependencies to inspect local CLI status. If discovery misses a tool, specify its absolute path in Settings, then rescan.
 
-The server is for one trusted local user. Never expose it to a network. Codex can write to the workspace by default. Use read-only mode for inspection. Records, logs and attachments live under `~/.triad-studio/`. Context may be sent to providers. Browser dictation may use a remote service. See [security policy](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+### Installation prompt for your agent
 
-Created by [Oliver Chen](https://github.com/JaneEric) and released under the [MIT license](LICENSE). Independent software. No accounts, model weights, service credits or provider endorsement are included.
+```text
+Help me install or upgrade Triad Studio v0.3.0. Guide me step by step if you cannot run commands.
+Use my source folder or fetch triad-studio.zip and its .sha256 file from
+https://github.com/JaneEric/triad-studio/releases/tag/v0.3.0
+Verify the checksum and extract into a fresh folder. Preserve existing projects and settings.
+Check Node.js 24+, npm and available AI CLIs. Let me handle login. Do not read or request
+credentials or send model prompts. Run npm run studio on loopback only. Verify the homepage
+and /api/health service name triad-studio. Explain how to link a CLI and stop the server.
+```
+
+## Supported tools and limits
+
+13 profiles cover 12 tools. Antigravity Gemini and Claude AGY share `agy`. The other options are Codex, Claude Code, Gemini CLI, Qwen Code, Kimi Code, WorkBuddy (`codebuddy`), GitHub Copilot CLI, Cursor Agent, OpenCode, Trae CLI and iFlow CLI. Availability, authentication, stream output, quota reporting and permissions depend on the installed version and account.
+
+Studio listens on loopback and uses existing CLI sessions. Each CLI may send project data to its provider and incur charges. Ordinary execution can write to the project. Review permissions and diagnostic reports before sharing anything. Never expose the server to a network.
+
+[Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

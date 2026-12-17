@@ -1,32 +1,30 @@
-import { execFile } from "node:child_process";
+import { chooseDirectory, expandHome } from "./platform.js";
 import fs from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import type { InterventionRecord } from "./streamParser.js";
 
 const home = homedir();
 const projectsRoot = path.join(home, "Documents", "Triad Studio");
 const chatDir = path.join(home, ".triad-studio", "chats");
 export const chatId = /^chat-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
-const run = promisify(execFile);
 
-// Browser directory uploads do not expose the absolute path. Ask macOS for the
-// folder alone, without enumerating or uploading anything inside it.
-export async function chooseProjectFolder() {
-  if (process.platform !== "darwin") throw new Error("无法打开文件夹选择器");
-  const { stdout } = await run("/usr/bin/osascript", ["-e", [
-    "try", "activate", "return POSIX path of (choose folder)", "on error number -128", 'return ""', "end try"
-  ].join("\n")], { timeout: 180000 });
-  const chosen = stdout.trimEnd();
-  return chosen ? path.resolve(chosen) : null;
+export function chooseProjectFolder() {
+  return chooseDirectory();
+}
+
+export function consultationFolder() {
+  const folder = path.join(projectsRoot, "Consultations");
+  fs.mkdirSync(folder, { recursive: true });
+  return folder;
 }
 
 export function projectFolder(input: string, name: string) {
   const cwd = input.trim();
   if (cwd) {
-    if (!path.isAbsolute(cwd) && !cwd.startsWith("~/") && cwd !== "~") throw new Error("请填写完整的文件夹路径");
-    const folder = path.resolve(cwd.startsWith("~") ? path.join(home, cwd.slice(1)) : cwd);
+    const expanded = expandHome(cwd, home);
+    if (!path.isAbsolute(expanded)) throw new Error("请填写完整的文件夹路径");
+    const folder = path.resolve(expanded);
     if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error("目录不存在：" + folder);
     return folder;
   }
@@ -35,7 +33,9 @@ export function projectFolder(input: string, name: string) {
   const two = (n: number) => String(n).padStart(2, "0");
   const day = [now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join("-");
   const base = name.trim() || "Project " + day;
-  if (base.startsWith(".") || /[\\/:\x00-\x1f]/u.test(base) || Buffer.byteLength(base) > 200) {
+  const invalidWindowsName = process.platform === "win32" &&
+    (/[<>"|?*]|[. ]$/u.test(base) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(base));
+  if (invalidWindowsName || base.startsWith(".") || /[\\/:\x00-\x1f]/u.test(base) || Buffer.byteLength(base) > 200) {
     throw new Error("项目名称无效");
   }
   fs.mkdirSync(projectsRoot, { recursive: true });
@@ -49,22 +49,6 @@ export function projectFolder(input: string, name: string) {
     }
   }
   throw new Error("添加项目失败");
-}
-
-export function operationFolder(input: unknown, allowStandaloneConsult: boolean) {
-  try {
-    if (typeof input === "string" && input.trim()) {
-      return { ok: true, cwd: projectFolder(input, "") } as const;
-    }
-    if (allowStandaloneConsult && (input === undefined || typeof input === "string")) {
-      const cwd = path.join(projectsRoot, "Consultations");
-      fs.mkdirSync(cwd, { recursive: true });
-      return { ok: true, cwd } as const;
-    }
-    throw new Error("请填写完整的文件夹路径");
-  } catch (error) {
-    return { ok: false, error: error instanceof Error && !("code" in error) ? error.message : "添加项目失败" } as const;
-  }
 }
 
 interface Chat {

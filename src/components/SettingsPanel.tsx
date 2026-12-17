@@ -1,9 +1,17 @@
 import { languages, locale, setLocale, t, type Message } from "../i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import type { ModelOption, ModelsCatalog, StudioConfig } from "../types";
-import { AGENT_BRAND, AgentLogo, LoadingLabel, Icon, Select, type Wallpaper, type Agent } from "../ui";
+import { CliLinkList, type CliLinks } from "./CliLinkList";
+import { CLAUDE_CODE_MODELS } from "../../server/types";
+import { DEFAULT_ROLES, resolveRoleBindings } from "../../server/routing";
+import { RoleBoard, QuotaPolicy } from "./RoleBoard";
+import type { RoleBindings, QuotaSnapshot, ModelOption, ModelsCatalog, StudioConfig } from "../types";
+import { AGENT_BRAND, AgentLogo, LoadingLabel, Icon, Select, type Wallpaper, type Agent, type CommandItem } from "../ui";
 
 interface SettingsPanelProps {
+  tools: CommandItem[];
+  quota?: QuotaSnapshot;
+  cliLinks: CliLinks;
+  onOpenOnboarding: () => void;
   anchor: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   wallpaper: Wallpaper;
@@ -58,14 +66,39 @@ function accessFrom({ permissions: p }: StudioConfig) {
   };
 }
 
-type ConfigFormProps = Pick<SettingsPanelProps, "onConfigSaved" | "onNotify"> & {
-  config: StudioConfig;
-  close: () => void;
-  children: React.ReactNode;
-};
+const categories = [
+  ["general", "通用", "sliders"], ["roles", "角色分工", "layers"], ["quota", "额度与备用", "refresh"],
+  ["models", "模型与权限", "lock"], ["clis", "本地 CLI", "terminal"]
+] as const;
+type Category = typeof categories[number][0];
 
-function ConfigForm({ config, onConfigSaved, onNotify, close, children }: ConfigFormProps) {
+function ConfigForm({ config, cliLinks, onConfigSaved, onNotify, close, appearance, onOpenOnboarding, quota }:
+    Pick<SettingsPanelProps, "onConfigSaved" | "onNotify" | "cliLinks" | "onOpenOnboarding" | "quota"> &
+    { config: StudioConfig; close: () => void; appearance: React.ReactNode }) {
+  const [tab, setTab] = useState<Category>("roles");
+  const [focusCli, setFocusCli] = useState<string>();
   const [draft, setDraft] = useState(config);
+  const roles = draft.roles ?? DEFAULT_ROLES;
+  const active = resolveRoleBindings(draft, cliLinks.data?.clis);
+  const native = draft.claudeCode ?? { model: "", effort: "", readOnly: false };
+  const nativeEfforts = CLAUDE_CODE_MODELS.find(m => m.value === native.model)?.efforts ?? [];
+  const reviewer = roles.reviewer;
+  const fallbackModel = reviewer.fallbackModel ?? (reviewer.cliId === "agy-claude" ? draft.claude.fallbackModel : "");
+  const update = (change: Partial<RoleBindings>) => {
+    setDraft({ ...draft, roles: { ...roles, ...change } });
+    setError("");
+  };
+  const board = { config: draft, links: cliLinks, update, quota,
+    manage: (id?:string) => { setFocusCli(id); setTab("clis"); }, showPolicy: () => setTab("quota") };
+  useLayoutEffect(() => {
+    if (tab !== "clis" || !focusCli) return;
+    const row = document.querySelector<HTMLElement>('#studio-settings [data-cli-id="' + CSS.escape(focusCli) + '"]');
+    row?.scrollIntoView({ block: "center" });
+    row?.querySelector("button")?.focus({ preventScroll: true });
+  }, [tab, focusCli]);
+  const { request } = cliLinks;
+  useEffect(() => { void request("load"); }, [request]);
+
   const [catalog, setCatalog] = useState<ModelsCatalog | null>(null);
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [access, setAccess] = useState(() => accessFrom(config));
@@ -105,6 +138,13 @@ function ConfigForm({ config, onConfigSaved, onNotify, close, children }: Config
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
+    if (active.reviewer.enabled && reviewer.onExhausted === "downgrade" &&
+        (!fallbackModel?.trim() || fallbackModel.trim() === active.reviewer.model ||
+          !/^[A-Za-z0-9][A-Za-z0-9_./:@+-]{0,159}$/.test(fallbackModel.trim()))) {
+      setTab("quota");
+      setError("请填写不同于当前模型的备用模型名");
+      return;
+    }
     const permissions = {
       fullAccess: Object.values(access).every(mode => mode === "auto"),
       geminiTurbo: access.gemini === "auto",
@@ -116,7 +156,7 @@ function ConfigForm({ config, onConfigSaved, onNotify, close, children }: Config
     setSaving(true);
     try {
       const response = await fetch("/api/config", {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions, gemini: draft.gemini, codex: draft.codex,
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions, roles, claudeCode: native, gemini: draft.gemini, codex: draft.codex,
             claude: { model: draft.claude.model, effort: draft.claude.effort } })
       });
       if (!response.ok) throw new Error("保存配置失败，请重试");
@@ -129,13 +169,40 @@ function ConfigForm({ config, onConfigSaved, onNotify, close, children }: Config
     } finally { setSaving(false); }
   }
 
-  return <form noValidate onSubmit={save} onChange={() => { if (error) setError(""); }} className="sp-settings-form">
-    <div className="sp-settings-scroll">
-      {children}
-      <fieldset disabled={saving} className="sp-model-section">
+  return <div className="sp-preferences">
+    <nav role="tablist" aria-label={t("设置")} className="sp-category-nav">
+      {categories.map(([key, label, icon],index) =>
+        <button type="button" role="tab" key={key} aria-selected={key === tab} id={"pref-" + key}
+          aria-controls="sp-pref-page" tabIndex={key === tab ? 0 : -1}
+          onClick={() => { setFocusCli(undefined); setTab(key); }}
+          onKeyDown={e => {
+            const d = ["ArrowDown","ArrowRight"].includes(e.key) ? 1 : ["ArrowUp","ArrowLeft"].includes(e.key) ? -1 : 0;
+            if (!d) return;
+            e.preventDefault();
+            const to = categories[(index+d+categories.length)%categories.length][0];
+            setTab(to);
+            document.getElementById("pref-"+to)?.focus();
+          }}><Icon name={icon} />{t(label)}</button>)}
+    </nav>
+    <div className="sp-pref-main" role="tabpanel" id="sp-pref-page" aria-labelledby={"pref-"+tab}>
+      <div key={tab} className="sp-settings-scroll">
+        <div className="sp-category-heading">
+          {t(categories.find(([key]) => tab === key)![1])}
+          {tab === "roles" && <button type="button" className="sp-mini-action" onClick={() => update(structuredClone(DEFAULT_ROLES))}>
+            <Icon name="refresh" size="sm" />{t("重置为默认")}
+          </button>}
+        </div>
+        {tab === "general" && appearance}
+        {tab === "roles" && <RoleBoard {...board} />}
+        {tab === "quota" && <QuotaPolicy {...board} />}
+        {tab === "clis" && <>
+          <CliLinkList links={cliLinks}/>
+          <button type="button" className="sp-mini-action" onClick={onOpenOnboarding}><Icon name="terminal"/>{t("本地 CLI 引导")}</button>
+        </>}
+        {tab === "models" && <fieldset disabled={saving} className="sp-model-section">
         <legend className="s-sr-only">{t("模型与权限")}</legend>
         <div className="sp-legend-row">
-          <span aria-hidden="true">{t("模型与权限")}</span>
+          <span aria-hidden="true" />
           <button type="button" className={refreshingModels ? "sp-mini-action is-busy" : "sp-mini-action"}
             onClick={() => void refreshModels()} disabled={refreshingModels}>
             <Icon name="refresh" size="sm" />{refreshingModels ? t("刷新中…") : t("刷新模型")}
@@ -149,7 +216,7 @@ function ConfigForm({ config, onConfigSaved, onNotify, close, children }: Config
             const models = catalog?.[agent]?.length ? catalog[agent] : FALLBACK_CATALOG[agent];
             const { model, effort } = draft[agent];
             const efforts = models.find(item => item.value === model)?.efforts ?? FALLBACK_CATALOG[agent][0].efforts;
-            const name = AGENT_BRAND[agent].name;
+            const name = agent === "claude" ? "Claude AGY" : AGENT_BRAND[agent].name;
             const choices = accessChoices[agent];
             const selected = choices.find(([mode]) => mode === access[agent])!;
             const label = (key: Message) => name + " " + t(key);
@@ -171,77 +238,61 @@ function ConfigForm({ config, onConfigSaved, onNotify, close, children }: Config
               <p key={selected[0]} className="sp-access-hint" aria-live="polite">{t(selected[2])}</p>
             </div>;
           })}
+          <div className="sp-model-card-row" role="group" aria-label="Claude Code">
+            <div className="sp-model-name"><AgentLogo agent="claude-code" size="sm"/>Claude Code · Anthropic</div>
+            <div className="sp-model-controls">
+              <Select label={"Claude Code " + t("模型")} value={native.model}
+                options={[{ value: "", label: t("CLI 默认") }, ...CLAUDE_CODE_MODELS]}
+                onChange={model => setDraft({...draft, claudeCode:{...native, model, effort:""}})}/>
+              <Select label={"Claude Code " + t("思考程度")} value={native.effort} disabled={!nativeEfforts.length}
+                options={[{value:"",label:t("CLI 默认")}, ...nativeEfforts.map(value => ({value,label:t(effortNames[value])}))]}
+                onChange={effort => setDraft({...draft, claudeCode:{...native, effort}})}/>
+              <Select label={"Claude Code " + t("访问权限")} value={native.readOnly ? "plan" : "acceptEdits"}
+                options={[{value:"plan",label:t("只读")},{value:"acceptEdits",label:t("允许编辑")}]}
+                onChange={mode => setDraft({...draft, claudeCode:{...native, readOnly:mode === "plan"}})}/>
+            </div>
+            <p className="sp-access-hint">{t("使用独立的 Claude Code 登录和额度。统筹与顾问始终只读。")}</p>
+          </div>
         </div>
-      </fieldset>
-    </div>
-    <footer className="sp-settings-footer">
+        </fieldset>}
+      </div>
+    <form className="sp-settings-footer" onSubmit={save}>
       {error ? <span role="alert" className="sp-inline-error">{t(error)}</span> : <span />}
       <button type="button" className="sp-btn-ghost" onClick={close} disabled={saving}>{t("取消")}</button>
       <button type="submit" className="sp-btn-ink" disabled={saving}>{saving ? <LoadingLabel>{t("保存中")}</LoadingLabel> : t("保存设置")}</button>
-    </footer>
-  </form>;
+    </form>
+    </div>
+  </div>;
 }
 
-// Anchor the narrow top edge to the trigger, then let the lower edge catch up.
-const genie: Keyframe[] = [
-  { transform: "translateY(-10px) scale(.06,.025) skewX(-13deg)", opacity: 0, borderRadius: "46% 12px 20px 45%", offset: 0 },
-  { transform: "scale(.66,.43) skewX(-4deg)", opacity: 1, borderRadius: "15% 18px 20px 20%", offset: .42 },
-  { transform: "scale(1.007,1.012)", borderRadius: "20px", offset: .82 },
-  { transform: "none", opacity: 1, borderRadius: "20px" }
-];
-
-export function SettingsPanel({ anchor, onClose, config, wallpaper, onWallpaperChange, onConfigSaved, onNotify }: SettingsPanelProps) {
+export function SettingsPanel({ anchor, onClose: close, config, wallpaper, onWallpaperChange, onConfigSaved, onNotify,
+  tools, cliLinks, onOpenOnboarding, quota }: SettingsPanelProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const motion = useRef<Animation | null>(null);
-  const closing = useRef(false);
-
   useLayoutEffect(() => {
     const dialog = ref.current!;
-    const trigger = anchor.current!;
-    const place = () => {
-      const rect = trigger.getBoundingClientRect();
-      const topbarBottom = trigger.closest(".sp-topbar")?.getBoundingClientRect().bottom ?? rect.bottom;
-      dialog.style.setProperty("--anchor-top", `${Math.max(rect.bottom, topbarBottom) + 8}px`);
-      dialog.style.setProperty("--anchor-right", `${Math.max(8, document.documentElement.clientWidth - rect.right)}px`);
-    };
-    place();
+    const trigger = document.activeElement instanceof HTMLButtonElement ? document.activeElement : anchor.current;
     dialog.showModal();
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const animation = reduced.matches ? null : dialog.animate(genie, { duration: 290, easing: "cubic-bezier(.23,.72,.3,1)", fill: "both" });
-    motion.current = animation;
-    const settle = () => { if (reduced.matches) animation?.finish(); };
-    reduced.addEventListener("change", settle);
-    window.addEventListener("resize", place);
-    return () => {
-      animation?.cancel();
-      motion.current = null;
-      reduced.removeEventListener("change", settle);
-      window.removeEventListener("resize", place);
-      dialog.close();
-      trigger.focus({ preventScroll: true });
-    };
+    return () => { dialog.close(); trigger?.focus({ preventScroll: true }); };
   }, [anchor]);
 
-  function close() {
-    if (closing.current || !ref.current?.open) return;
-    closing.current = true;
-    const animation = motion.current;
-    if (!animation || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { onClose(); return; }
-    animation.playbackRate = -1.6;
-    animation.onfinish = onClose;
-    animation.play();
-  }
-
-  const appearance = <fieldset className="sp-local-settings">
-    <div className="sp-setting-row"><span>{t("界面语言")}</span>
-      <Select label={t("界面语言")} value={locale()} options={languages} onChange={setLocale} />
-    </div>
-    <div className="sp-setting-row"><span>{t("背景主题")}</span><div className="sp-theme-options" role="group" aria-label={t("背景主题")}>
-      {(["plain", "wave"] as const).map(id => <button type="button" key={id} aria-pressed={wallpaper === id} onClick={() => onWallpaperChange(id)}>
-        {id === "plain" ? t("默认") : t("点阵波浪")}
-      </button>)}
-    </div></div>
-  </fieldset>;
+  const appearance = <>
+    <fieldset className="sp-local-settings">
+      <div className="sp-setting-row"><span>{t("界面语言")}</span>
+        <Select label={t("界面语言")} value={locale()} options={languages} onChange={setLocale} />
+      </div>
+      <div className="sp-setting-row"><span>{t("背景主题")}</span><div className="sp-theme-options" role="group" aria-label={t("背景主题")}>
+        {(["plain", "wave"] as const).map(id => <button type="button" key={id} aria-pressed={wallpaper === id} onClick={() => onWallpaperChange(id)}>
+          {id === "plain" ? t("默认") : t("点阵波浪")}
+        </button>)}
+      </div></div>
+    </fieldset>
+    <fieldset className="sp-tool-links">
+      <legend className="s-sr-only">{t("本地工具")}</legend>
+      {tools.map(item => <button type="button" className="sp-btn-ghost" aria-haspopup="dialog"
+        key={item.id} onClick={item.onSelect}>{item.icon}{item.label}</button>)}
+      <p className="sp-local-note"><Icon name="lock" size="sm" />{t("本机 127.0.0.1 运行 · 复用本地 CLI 登录状态 · 模型请求由 CLI 发送")}</p>
+    </fieldset>
+  </>;
 
   return <dialog ref={ref} id="studio-settings" className="s-ui sp-settings-panel" aria-labelledby="studio-settings-title"
     onCancel={event => { event.preventDefault(); close(); }}
@@ -250,8 +301,12 @@ export function SettingsPanel({ anchor, onClose, config, wallpaper, onWallpaperC
       const r = event.currentTarget.getBoundingClientRect();
       if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) close();
     }}>
-    <header className="sp-settings-header"><h2 id="studio-settings-title">{t("设置")}</h2></header>
-    {config ? <ConfigForm config={config} onConfigSaved={onConfigSaved} onNotify={onNotify} close={close}>{appearance}</ConfigForm>
-      : <div className="sp-settings-scroll">{appearance}<LoadingLabel>{t("正在读取配置")}</LoadingLabel></div>}
+    <header className="sp-settings-header">
+      <h2 id="studio-settings-title">{t("设置")}</h2>
+      <button type="button" className="sp-icon-btn" aria-label={t("关闭")} onClick={close}><Icon name="close" /></button>
+    </header>
+    {config ? <ConfigForm config={config} cliLinks={cliLinks} onConfigSaved={onConfigSaved} onNotify={onNotify}
+      close={close} onOpenOnboarding={onOpenOnboarding} appearance={appearance} quota={quota}/>
+      : <LoadingLabel>{t("正在读取配置")}</LoadingLabel>}
   </dialog>;
 }

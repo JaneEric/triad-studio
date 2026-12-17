@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { cliCommand } from "./cli-command.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -95,7 +96,7 @@ function parseAgyUsageText(raw) {
 function fetchAgyQuota() {
   const bin = resolveAgyBin();
   try {
-    const out = execFileSync(bin, ["usage"], {
+    const out = execFileSync(...cliCommand(bin, ["usage"]), {
       encoding: "utf8",
       timeout: 25000,
       stdio: ["ignore", "pipe", "pipe"]

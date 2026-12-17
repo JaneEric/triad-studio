@@ -1,3 +1,4 @@
+import { resolveRoleBindings, cliNames } from "../../server/routing";
 import { t, systemText } from "../i18n";
 import React, { useEffect, useState } from "react";
 import type { StudioSnapshot } from "../types";
@@ -14,8 +15,8 @@ interface OperationsSheetProps {
   open: boolean;
   initialTab: "codex" | "claude";
   defaultCwd?: string;
-  failedCodexRounds: number;
   snapshot: StudioSnapshot;
+  failedRounds: number;
   onClose: () => void;
   onSuccess: (message: string, focusId?: string) => void;
 }
@@ -31,8 +32,8 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
   open,
   initialTab,
   defaultCwd,
-  failedCodexRounds,
   snapshot,
+  failedRounds,
   onClose,
   onSuccess
 }) => {
@@ -41,6 +42,11 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab, open]);
+
+  const roles = snapshot.config.resolvedRoles ?? resolveRoleBindings(snapshot.config);
+  const codex = roles.executor.cliId === "codex";
+  const execution = t("执行") + " · " + cliNames[roles.executor.cliId];
+  const review = t("顾问") + " · " + (roles.reviewer.enabled ? cliNames[roles.reviewer.cliId] : t("已关闭"));
 
   const handleCodexSubmit = async (spec: TaskSpec) => {
     const promptLines = [
@@ -58,7 +64,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        cwd: spec.workingDirectory.trim(),
+        respondAsync: true, cwd: spec.workingDirectory.trim(),
         priority: spec.priority,
         domain: spec.domain || "coding",
         summary: spec.goal,
@@ -70,7 +76,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
     if (!res.ok || !data.ok) {
       throw new Error(systemText(data.error || "") || t("派单失败"));
     }
-    onSuccess(t("已派单给 Codex"), data.jobId ?? undefined);
+    onSuccess(t("任务单已提交。"), data.taskId ?? data.jobId);
     onClose();
   };
 
@@ -88,7 +94,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        cwd: spec.workingDirectory.trim(),
+        respondAsync: true, cwd: spec.workingDirectory.trim(),
         reason: cliReason,
         summary: `${spec.reason ? t(spec.reason) : "Claude"}：${spec.question.slice(0, 32)}`,
         prompt: composed
@@ -98,7 +104,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
     if (!res.ok || !data.ok) {
       throw new Error(systemText(data.error || "") || t("请示失败"));
     }
-    onSuccess(t("Claude 顾问已回复"), data.consultId);
+    onSuccess(t("只读请示已提交。"), data.taskId);
     onClose();
   };
 
@@ -106,7 +112,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
     <Modal
       open={open}
       onClose={onClose}
-      title={tab === "codex" ? t("派单给 Codex") : t("请示 Claude")}
+      title={tab === "codex" ? execution : review}
       className="sp-sheet-modal"
     >
       <Tabs
@@ -116,7 +122,7 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
         items={[
           {
             value: "codex",
-            label: t("派单 Codex"),
+            label: execution,
             content: (
               <div style={{ marginTop: 18 }}>
                 <TaskSpecComposer
@@ -126,8 +132,9 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
                     domain: "coding",
                     verifyCommand: "npm run typecheck && npm run build"
                   }}
-                  readOnly={snapshot.config?.permissions.codexReadOnly}
-                  quota={snapshot.quota.codex.remainingPercent}
+                  className={codex ? "" : "sp-custom-executor"}
+                  readOnly={codex ? snapshot.config.permissions.codexReadOnly : roles.executor.cliId === "claude-code" && snapshot.config.claudeCode?.readOnly}
+                  quota={codex ? snapshot.quota.codex.remainingPercent : null}
                   onSubmit={handleCodexSubmit}
                 />
               </div>
@@ -135,17 +142,18 @@ export const OperationsSheet: React.FC<OperationsSheetProps> = ({
           },
           {
             value: "claude",
-            label: t("请示 Claude"),
+            label: review,
             content: (
               <div style={{ marginTop: 18 }}>
-                <ConsultComposer
+                {roles.reviewer.enabled ? <ConsultComposer
+                  className={roles.reviewer.cliId === "agy-claude" ? "" : "sp-custom-reviewer"}
                   key={`claude-${defaultCwd || "default"}`}
                   defaultValue={{
                     workingDirectory: defaultCwd ?? ""
                   }}
-                  failedRounds={failedCodexRounds}
+                  failedRounds={failedRounds}
                   onSubmit={handleClaudeSubmit}
-                />
+                /> : <p>{t("在设置的「角色分工」中启用顾问后即可咨询。")}</p>}
               </div>
             )
           }

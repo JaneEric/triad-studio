@@ -24,6 +24,21 @@
 .cs-disclosure.is-failed > .cs-disclosure-row { color: var(--err); }
 .cs-disclosure-content { padding: 8px 0; }
 .cs-output { margin: 0; padding: 0; max-height: 360px; overflow: hidden auto; overscroll-behavior-x: none; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm); line-height: var(--leading-md); color: var(--ink-2); }
+.cs-fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+}
+.cs-fold > div { min-height: 0; min-width: 0; overflow: hidden; }
+.cs-fold[data-open=false] { grid-template-rows: 0fr; opacity: 0; }
+.cs-activity-summary .cs-disclosure-row { color: var(--text-1); font-variant-numeric: tabular-nums; }
+.cs-activity-summary svg { color: var(--text-3); }
+.cs-activity[data-live=true] .cs-activity-summary svg { color: var(--triad-beam); }
+.cs-activity-list { min-width: 0; }
+.cs-activity[data-expanded=true] .cs-activity-list {
+  margin-left: 6px; padding-left: 12px; box-shadow: inset 1px 0 var(--border-2);
+}
+.cs-raw-command { margin: 4px 0 8px; padding: 8px 10px; background: var(--well); border-radius: var(--r-s); color: var(--text-1); }
 .cs-diff-file + .cs-diff-file { margin-top: 16px; }
 .cs-diff-file-name { font-family: var(--font-mono); font-size: var(--text-sm); line-height: var(--leading-md); color: var(--ink); margin-bottom: 6px; }
 .cs-diff-file-name span { color: var(--ink-3); }
@@ -181,3 +196,6 @@
 .md-root:not([data-live=true]) :is(p, li), .cs-user-bubble { text-wrap: pretty; }
 .cs-new-text { animation: cs-text-in 160ms ease-out; }
 @keyframes cs-text-in { from { opacity: .45; } to { opacity: 1; } }
+
+.cs-guard[data-info] { color: var(--ink-2); }
+.cs-guard-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

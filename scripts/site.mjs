@@ -28,7 +28,7 @@ function template(html,ctx){
   const logo='<a class="brand" href="'+root+'">'+brand+'</a>'
   const download=archive?'<a href="'+root+'triad-studio.zip" download aria-label="下载源码" title="下载源码"><i data-icon="download"></i><span>下载源码</span></a>':''
   const nav='<a href="'+root+'#flow">工作原理</a><a href="'+root+'docs/">使用文档</a><a href="'+root+'#faq">常见问题</a>'
-  const head='<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><meta property="og:title" content="Triad Studio"><meta property="og:type" content="website"><meta property="og:description" content="Gemini、Claude 与 Codex 共用一个本地工作台。"><link rel="icon" href="/triad.svg"><link rel="stylesheet" href="/base.css">'+(doc?'<link rel="stylesheet" href="/guide.css">':'')+
+  const head='<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><meta property="og:title" content="Triad Studio"><meta property="og:type" content="website"><meta property="og:description" content="连接本机 AI CLI，分配角色，安排定时任务。"><link rel="icon" href="/triad.svg"><link rel="stylesheet" href="/base.css">'+(doc?'<link rel="stylesheet" href="/guide.css">':'')+
     '<script>try{document.documentElement.dataset.theme=localStorage.getItem("triad-site")||"dark"}catch{document.documentElement.dataset.theme="dark"}</script>'
   return html.replace('<!--head-->',head)
     .replace('<!--header-->',`<header>

@@ -1,6 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
-
 export interface CodexNotice {
   id: string;
   ts: string;
@@ -8,130 +5,78 @@ export interface CodexNotice {
   missingReport?: boolean;
 }
 
-export interface AttachmentRef {
-  id: string;
-  name: string;
-  mimeType: string;
-  size: number;
-  kind: "image" | "audio" | "file";
-  path: string;
-  url: string;
-  durationSeconds?: number;
-}
+import fs from "node:fs";
+import path from "node:path";
+import { cliNames, roleFor } from "./routing.js";
+import { recoverAgyAnswer } from "./adapters/registry.js";
+export type { AttachmentRef, GuardAction, TurnPlan, InterventionRecord, StreamBlock } from "./types.js";
+import type { InterventionRecord, StreamBlock, TurnOverride } from "./types.js";
 
-export interface InterventionRecord {
-  id: string;
-  ts: string;
-  target: "gemini" | "note" | "codex" | "claude";
-  text: string;
-  attachments?: AttachmentRef[];
-  routedTo?: "direct" | "codex" | "claude";
-  geminiReply?: string;
-  geminiModel?: string;
-  restarted?: boolean;
-  geminiTs?: string;
-  consultTs?: string;
-  dispatchTs?: string;
-  acceptance?: { ts: string; text: string; model: string };
-  linkedJobId?: string;
-  linkedConsultId?: string;
-  queued?: boolean;
-  ownerPid?: number;
-  replyMarkdown?: string;
-  model?: string;
-  status?: "running" | "completed" | "blocked" | "failed" | "cancelled";
-  resultTs?: string;
-  error?: string;
+// Validate the stored shape without rechecking today's links or model catalog.
+// A CLI can have been unlinked since the recorded turn.
+export function isTurnOverride(value: unknown): value is TurnOverride {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return Object.entries(value).every(([key, field]) => {
+    if (key === "skipReviewer") return typeof field === "boolean";
+    if (key === "executorCliId") return typeof field === "string" && Object.hasOwn(cliNames, field);
+    return (key === "model" || key === "effort") && typeof field === "string" &&
+      /^[A-Za-z0-9][A-Za-z0-9_./:@+-]{0,159}$/.test(field);
+  });
 }
-
-export type StreamBlock = { ts?: string; worker?: string } & (
-  | {
-      id: string;
-      type: "brief";
-      agent: "gemini" | "claude" | "codex";
-      title: string;
-      tags: Array<{ label: string; value: string }>;
-      body: string;
-    }
-  | {
-      id: string;
-      type: "commentary";
-      agent: "gemini" | "claude" | "codex";
-      title: string;
-      text: string;
-      live?: boolean;
-    }
-  | {
-      id: string;
-      type: "command";
-      command: string;
-      cwd?: string;
-      exitCode: number;
-      durationText?: string;
-      output: string;
-    }
-  | {
-      id: string;
-      type: "diff_group";
-      files: Array<{
-        path: string;
-        added: number;
-        removed: number;
-        hunks: string;
-      }>;
-    }
-  | {
-      id: string;
-      type: "guard_notice";
-      agent?: "gemini" | "claude" | "codex";
-      code: number;
-      title: string;
-      message: string;
-      interventionId?: string;
-    }
-  | {
-      id: string;
-      type: "final_markdown";
-      agent: "gemini" | "claude" | "codex";
-      model: string;
-      markdown: string;
-      live?: boolean;
-    }
-  | { id: string; type: "user_message"; text: string; target: InterventionRecord["target"]; attachments?: AttachmentRef[]; ts: string }
-);
 
 export function mergeInterventions(conversation: ParsedConversation, records: InterventionRecord[]): ParsedConversation {
   const blocks = [...conversation.blocks];
   for (const record of records) {
-    blocks.push({ type: "user_message", id: record.id, text: record.text, target: record.target, ...(record.attachments?.length ? { attachments: record.attachments } : {}), ts: record.ts });
+    const { bindings } = record;
+    const override = isTurnOverride(record.override) ? record.override : undefined;
+    const executorModel = record.executionModel || (!record.handoffCliId &&
+      (bindings?.executor.model || override?.model)) || "";
+    const cli = (agent: keyof typeof roleFor) => agent === "codex"
+      ? record.handoffCliId || bindings?.executor.cliId || override?.executorCliId
+      : bindings?.[roleFor[agent]].cliId;
+    blocks.push({ type: "user_message", id: record.id, text: record.text, target: record.target,
+      cliId: record.target !== "note" ? cli(record.target) : undefined,
+      ...(override && { override }),
+      ...(record.attachments?.length ? { attachments: record.attachments } : {}), ts: record.ts });
     const ts = record.resultTs || record.ts;
-    if (record.target === "gemini") {
-      if (record.geminiReply) {
-        blocks.push({ type: "final_markdown", id: `${record.id}-gemini`, agent: "gemini", model: record.geminiModel || "", markdown: record.geminiReply, ts: record.geminiTs || ts });
-      }
-      if (record.replyMarkdown) {
-        blocks.push({ type: "final_markdown", id: `${record.id}-reply`, agent: "claude", model: record.model || "claude-opus-5-5-medium", markdown: record.replyMarkdown, ts: record.consultTs || ts });
-      }
-    } else if (record.target === "claude" && record.replyMarkdown) {
-      blocks.push({ type: "final_markdown", id: `${record.id}-reply`, agent: "claude", model: record.model || "", markdown: record.replyMarkdown, ts: record.consultTs || ts });
+    if (record.geminiReply) {
+      blocks.push({ type: "final_markdown", id: record.id + "-gemini", agent: "gemini", cliId: cli("gemini"),
+        model: record.geminiModel || bindings?.coordinator.model || "",
+        markdown: record.geminiReply, ts: record.geminiTs || ts });
     }
-    if (record.restarted) {
-      blocks.push({ type: "guard_notice", id: record.id + "-restart", code: 0, agent: "codex",
-        title: "已重新启动 Codex", message: "上次启动未建立会话，本轮使用新的 Codex 会话。", ts: record.dispatchTs || ts });
+    if (record.restarted) blocks.push({ type: "guard_notice", id: record.id + "-restart", agent: "codex", code: 0,
+      title: "已重新启动 Codex", message: "上次启动未建立会话，本轮使用新的 Codex 会话。", ts: record.dispatchTs || ts });
+    record.notices?.forEach((notice, i) => blocks.push({
+      type: "guard_notice", code: 0, id: record.id + "-route-" + i, ...notice
+    }));
+    record.tools?.forEach((tool, i) => blocks.push({
+      type: "commentary", id: record.id + "-tool-" + i, title: "工具调用", ...tool
+    }));
+    if (record.replyMarkdown) {
+      blocks.push({ type: "final_markdown", id: record.id + "-reply", agent: "claude", cliId: cli("claude"),
+        model: record.model || "", markdown: record.replyMarkdown, ts: record.consultTs || ts });
+    }
+    if (record.executionOutput) {
+      blocks.push({ type: "final_markdown", id: record.id + "-execution", agent: "codex", cliId: cli("codex"),
+        model: executorModel, markdown: record.executionOutput, ts });
     }
     if (record.acceptance) {
       const { text, model, ts } = record.acceptance;
-      if (text) blocks.push({ type: "final_markdown", id: record.id + "-acceptance", agent: "gemini", model, markdown: text, ts });
+      if (text) blocks.push({ type: "final_markdown", id: record.id + "-acceptance", agent: "gemini", cliId: cli("gemini"), model: bindings ? bindings.coordinator.model || "" : model, markdown: text, ts });
       else blocks.push({ type: "guard_notice", id: record.id + "-review-error", agent: "gemini", code: 1,
         title: "自动核对未完成", message: "请查看上面的执行报告。", ts });
     }
     if (record.status === "blocked" || record.status === "failed") {
       const blockedAgent = record.routedTo && record.routedTo !== "direct" ? record.routedTo : record.target === "note" ? conversation.agent : record.target;
-      blocks.push({ type: "guard_notice", id: `${record.id}-notice`, agent: blockedAgent, code: record.status === "blocked" ? 42 : 1,
-        title: record.status === "blocked" ? "额度不足" : "发送失败", message: record.error || "请求未完成", interventionId: record.id, ts });
+      blocks.push({ type: "guard_notice", id: `${record.id}-notice`, agent: blockedAgent, cliId: cli(blockedAgent), actions: record.pending?.actions, reviewFirst: record.pending?.plan.route === "review_then_code", code: record.status === "blocked" ? 42 : 1,
+        title: record.pending?.actions.handoffCliId ? "确认执行权限" : record.status === "blocked" ? "额度不足" : "发送失败", message: record.error || "请求未完成", interventionId: record.id, ts });
     } else if (record.status === "running" && record.target !== "note") {
       const pendingAgent = record.routedTo && record.routedTo !== "direct" ? record.routedTo : record.target;
-      blocks.push({ type: "commentary", id: `${record.id}-pending`, agent: pendingAgent, title: record.queued ? "排队" : record.dispatchTs && pendingAgent === "gemini" ? "Gemini 正在核对结果…" : pendingAgent === "gemini" ? "Gemini 正在调度…" : "等待回复", text: "", live: true, ts });
+      if (record.partial) blocks.push({ type: "final_markdown", id: record.id + "-partial", agent: pendingAgent,
+        cliId: cli(pendingAgent), model: pendingAgent === "codex" ? executorModel : "", markdown: record.partial, live: true, ts });
+      else blocks.push({ type: "commentary", id: record.id + "-pending", agent: pendingAgent, cliId: cli(pendingAgent),
+        title: record.queued ? "排队" : pendingAgent !== "gemini" ? "等待回复" :
+          record.dispatchTs ? "正在核对结果…" : "正在调度…", text: "", live: true, ts });
     }
   }
   // Stable sort preserves source order when a log batch has a shared timestamp.
@@ -214,16 +159,18 @@ export function parseCodexJobConversation(jobDir: string, jobId: string): Parsed
     createdAt?: string;
     finishedAt?: string;
     studioResumeId?: string;
-    missingReport?: boolean;
+    studioModel?: string;
     studioNotices?: CodexNotice[];
-    studioReplies?: Array<{ id: string; markdown: string; ts: string }>;
+    missingReport?: boolean;
+    studioReplies?: Array<{ id: string; markdown: string; ts: string; model?: string }>;
   };
 
   const logRaw = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "";
   const outputRaw = fs.existsSync(outputPath) ? fs.readFileSync(outputPath, "utf8").trim() : "";
 
   const modelMatch = logRaw.match(/^model:\s*(.+)$/m);
-  const model = modelMatch ? modelMatch[1].trim() : "codex-pro";
+  const originalModel = modelMatch?.[1].trim() || "codex-pro";
+  const model = meta.studioModel || originalModel;
 
   const blocks: StreamBlock[] = [];
   let seq = 0;
@@ -318,8 +265,18 @@ export function parseCodexJobConversation(jobDir: string, jobId: string): Parsed
     if (marker === "exec") {
       flushDiffs();
       i++;
-      let cmdLine = (lines[i] || "").trim();
-      i++;
+      const start = i++;
+      // A quoted shell invocation can span several log lines before its status.
+      const opening = lines[start]?.match(/\s-(?:lc|c|Command)[ \t]+(['"])/i);
+      if (opening) {
+        const status = /(?:^|\s)(?:succeeded|exited -?\d+) in [^:\r\n]+:?\s*$/i;
+        for (let end = start; end < lines.length && !/^(user|codex|exec|thinking|tokens used)\r?$/.test(lines[end]); end++) {
+          if (!status.test(lines[end]) && !/^\s*(?:succeeded|exited -?\d+) in /i.test(lines[end + 1] ?? "")) continue;
+          if (lines[end].includes(opening[1])) i = end + 1;
+          break;
+        }
+      }
+      let cmdLine = lines.slice(start, i).join("\n").trim();
       let exitCode = 0;
       let durationText: string | undefined;
       const inlineStatus = cmdLine.match(/\s+(succeeded|exited (-?\d+)) in ([^:]+):?$/i);
@@ -350,20 +307,16 @@ export function parseCodexJobConversation(jobDir: string, jobId: string): Parsed
         if (outBuf.length < 60) outBuf.push(lines[i]);
         i++;
       }
-      // Clean `/bin/zsh -lc '...' in /path`
-      let cleanCmd = cmdLine;
-      let cwd: string | undefined;
-      const zshM = cmdLine.match(/^\/bin\/(?:zsh|bash)\s+-lc\s+(['"])([\s\S]*)\1(?:\s+in\s+(.+))?$/);
-      if (zshM) {
-        cleanCmd = zshM[2];
-        cwd = zshM[3];
-      }
-      if (cleanCmd) {
+      // Keep the shell and quoting intact. Only the view abbreviates commands.
+      const location = opening && cmdLine.match(/['"][ \t]+in[ \t]+((?:[a-z]:[\\/]|\/|\\\\)[^\r\n]*)$/i);
+      const cwd = location?.[1];
+      if (location?.index !== undefined) cmdLine = cmdLine.slice(0, location.index + 1);
+      if (cmdLine) {
         commandCount++;
         blocks.push({
           id: `cmd-${++seq}`,
           type: "command",
-          command: cleanCmd,
+          command: cmdLine,
           cwd,
           exitCode,
           durationText,
@@ -404,7 +357,7 @@ export function parseCodexJobConversation(jobDir: string, jobId: string): Parsed
       message: notice.missingReport ? "本轮没有生成执行报告，未进行复核。" : meta.summary || jobId });
   }
   for (const reply of meta.studioReplies ?? []) {
-    blocks.push({ id: "final-" + reply.id, type: "final_markdown", agent: "codex", model,
+    blocks.push({ id: "final-" + reply.id, type: "final_markdown", agent: "codex", model: reply.model || originalModel,
       markdown: reply.markdown, ts: reply.ts });
   }
   if (outputRaw && (!meta.studioResumeId || meta.status === "completed")) {
@@ -522,7 +475,7 @@ export function parseClaudeConsultConversation(reportPath: string, consultId: st
 
   if (outputIdx !== -1) {
     const end = stderrIdx !== -1 && stderrIdx > outputIdx ? stderrIdx : raw.length;
-    const answer = raw.slice(outputIdx + "\n## Advisor Output".length, end).trim();
+    const answer = recoverAgyAnswer(raw.slice(outputIdx + "\n## Advisor Output".length, end).trim());
     if (answer && answer !== "(empty stdout)") {
       blocks.push({
         id: `final-${++seq}`,

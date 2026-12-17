@@ -1,6 +1,7 @@
+import { cliLogo, cliNames, resolveRoleBindings, roleFor } from "../../server/routing";
 import { t } from "../i18n";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { LedgerEntry, ProjectSummary, StudioSnapshot } from "../types";
+import type { LedgerEntry, ProjectSummary, Schedule, StudioSnapshot } from "../types";
 import { AGENT_BRAND, AgentLogo, EmptyState, Icon, type Agent } from "../ui";
 import { formatDateTimeCompact, formatDuration } from "../utils/format";
 import { ModelStatusCard } from "./ModelStatusCard";
@@ -18,6 +19,11 @@ interface TaskListPaneProps {
   unread: (entry: LedgerEntry) => boolean;
   onSelect: (id: string) => void;
   onNewChat: (cwd?: string) => void;
+  onSchedules: (id?: string) => void;
+  schedules: Schedule[];
+  revealSchedule?: Schedule;
+  schedulesFailed: boolean;
+  onRetry: () => void;
 }
 
 type StatusFilter = "all" | "running" | "needs_human";
@@ -32,7 +38,7 @@ export const TaskListPane: React.FC<TaskListPaneProps> = ({
   onSelectAgentFilter,
   unread,
   onSelect,
-  onNewChat
+  onNewChat, onSchedules, schedules, revealSchedule, schedulesFailed, onRetry
 }) => {
   const [filter, setFilter] = useState<StatusFilter>("all");
   const search = useRef<HTMLInputElement>(null);
@@ -54,6 +60,13 @@ export const TaskListPane: React.FC<TaskListPaneProps> = ({
     });
   }, [entries, agentFilter, filter, query]);
 
+  const folders = useMemo(() => {
+    const result = new Map<string, Pick<ProjectSummary, "id" | "cwd" | "name">>(projects.map(p => [p.cwd, p]));
+    for (const { cwd } of schedules) {
+      if (!result.has(cwd)) result.set(cwd, { cwd, id: "folder-" + encodeURIComponent(cwd), name: cwd.split(/[\\/]/).pop() || cwd });
+    }
+    return result;
+  }, [projects, schedules]);
   const groupedProjects = useMemo(() => {
     const byProject = new Map<string, LedgerEntry[]>();
     for (const item of filteredEntries) {
@@ -63,18 +76,31 @@ export const TaskListPane: React.FC<TaskListPaneProps> = ({
     }
 
     const q = query.trim().toLowerCase();
-    return projects
+    const roles = snapshot.config.resolvedRoles ?? resolveRoleBindings(snapshot.config);
+    const byFolder = new Map<string, Schedule[]>();
+    for (const task of schedules) {
+      if (agentFilter !== "all" && roles[roleFor[agentFilter]].cliId !== task.cliId) continue;
+      if (filter === "running" && task.status !== "running") continue;
+      if (filter === "needs_human" && !["failed","missed"].includes(task.status)) continue;
+      if (q && ![task.name, task.cwd, folders.get(task.cwd)?.name, cliNames[task.cliId], task.cron]
+        .join(" ").toLowerCase().includes(q)) continue;
+      const list = byFolder.get(task.cwd) ?? [];
+      list.push(task);
+      byFolder.set(task.cwd, list);
+    }
+    return Array.from(folders.values())
       .map((proj) => ({
         project: proj,
+        scheduled: byFolder.get(proj.cwd) ?? [],
         items: byProject.get(proj.id) ?? []
       }))
-      .filter(({ project, items }) => {
-        if (items.length > 0) return true;
+      .filter(({ project, items, scheduled }) => {
+        if (items.length || scheduled.length) return true;
         if (filter !== "all" || agentFilter !== "all") return false;
         if (q) return project.name.toLowerCase().includes(q) || project.cwd.toLowerCase().includes(q);
         return true;
       });
-  }, [projects, filteredEntries, filter, agentFilter, query]);
+  }, [folders, schedules, snapshot.config, filteredEntries, filter, agentFilter, query]);
 
   const filtering = Boolean(query.trim()) || filter !== "all" || agentFilter !== "all";
   function clearFilters() {
@@ -86,6 +112,18 @@ export const TaskListPane: React.FC<TaskListPaneProps> = ({
 
   const listRef = useRef<HTMLDivElement>(null);
   const [revealId, setRevealId] = useState<string | null>(null);
+  const revealed = useRef<Schedule | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!revealSchedule || revealed.current === revealSchedule) return;
+    const folder = folders.get(revealSchedule.cwd);
+    if (!folder) return;
+    revealed.current = revealSchedule;
+    setQuery("");
+    setFilter("all");
+    setCollapsedProjects(current => ({ ...current, [folder.id]: false }));
+    setRevealId("schedule-" + revealSchedule.id);
+  }, [revealSchedule, folders]);
+
   function selectRun(id: string) {
     const root = snapshot.activeRuns.find(run => run.id === id)?.conversationId ?? id;
     const entry = entries.find(item => item.id === root || item.detailSource?.id === root);
@@ -111,7 +149,7 @@ export const TaskListPane: React.FC<TaskListPaneProps> = ({
     setCollapsedProjects((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  function startChat(project?: ProjectSummary) {
+  function startChat(project?: Pick<ProjectSummary, "id" | "cwd">) {
     if (project) setCollapsedProjects(current => ({ ...current, [project.id]: false }));
     setFilter("all");
     setQuery("");
@@ -123,6 +161,11 @@ export const TaskListPane: React.FC<TaskListPaneProps> = ({
     <aside id="studio-sidebar" className="sp-left-pane" inert={collapsed} style={{ "--pane-width": width + "px" } as React.CSSProperties} aria-label={t("项目与任务列表")}>
       <div className="sp-sidebar-content">
         <ModelStatusCard runs={snapshot.activeRuns} config={snapshot.config} ledger={entries} selectedTaskId={selectedId} onSelectRun={selectRun} selected={agentFilter} onSelect={onSelectAgentFilter} />
+        <button type="button" className="sp-schedule-entry" aria-haspopup="dialog" onClick={() => onSchedules()}>
+          <Icon name="clock" /><span>{t("定时任务")}</span><Icon name="plus" size="sm" />
+        </button>
+        {schedulesFailed && <button type="button" className="sp-mini-action" onClick={onRetry}>
+          {t("定时任务")} · {t("加载失败")} <Icon name="refresh" size="sm" /></button>}
         <div className="sp-left-head">
           <div className="sp-left-title-row">
             <h2>{t("项目")} <span>{groupedProjects.length}</span></h2>
@@ -175,7 +218,7 @@ export const TaskListPane: React.FC<TaskListPaneProps> = ({
               <button type="button" className="sp-btn-ink" onClick={() => startChat()}><Icon name="plus" size="sm" />{t("添加项目")}</button>
             </EmptyState>
           ) : (
-            groupedProjects.map(({ project, items }) => {
+            groupedProjects.map(({ project, items, scheduled }) => {
               const isCollapsed = Boolean(collapsedProjects[project.id]);
               return (
                 <div key={project.id} className="sp-project-group">
@@ -200,7 +243,7 @@ export const TaskListPane: React.FC<TaskListPaneProps> = ({
                         }}
                       />
                       <span className="sp-project-name">{project.name}</span>
-                      <span className="sp-project-count">{items.length}</span>
+                      <span className="sp-project-count">{items.length + scheduled.length}</span>
                     </button>
                     <button
                       type="button"
@@ -215,7 +258,24 @@ export const TaskListPane: React.FC<TaskListPaneProps> = ({
 
                   <div className="sp-collapse" data-open={!isCollapsed} inert={isCollapsed} id={`project-${project.id}`}>
                     <div><div className="sp-project-items">
-                      {items.length === 0 ? (
+                      {scheduled.map(task => {
+                        const label = task.status === "running" ? t("运行中") : !task.enabled ? t("已暂停") :
+                          task.status === "failed" ? t("失败") : task.status === "missed" ? t("已错过") :
+                          task.cron || t("每 {n} 分钟", { n: task.intervalMinutes! });
+                        return <button key={task.id} data-entry-id={"schedule-" + task.id} type="button"
+                          className="sp-task-row sp-schedule-row" data-attention={["missed","failed"].includes(task.status)}
+                          aria-haspopup="dialog" onClick={() => onSchedules(task.id)}
+                          data-tip={task.enabled ? t("下次执行") + " · " + formatDateTimeCompact(task.nextRunAt) : t("已暂停")}>
+                          <div className="sp-task-row-body">
+                            <div className="sp-task-title-line"><Icon name="clock" size="sm"/>
+                              <span className="sp-task-row-title">{task.name}</span>
+                            </div>
+                            <div className="sp-task-row-meta"><span>{cliNames[task.cliId]} · {t(task.write ? "读写" : "只读")}</span>
+                              <span className="s-mono">{label}</span></div>
+                          </div>
+                        </button>;
+                      })}
+                      {!items.length && !scheduled.length ? (
                         <div className="sp-project-empty">
                           <span>{filtering ? t("项目内没有匹配的任务") : t("暂无任务")}</span>
                           <button type="button" className="sp-mini-action" onClick={filtering ? clearFilters : () => startChat(project)}>
@@ -246,8 +306,8 @@ export const TaskListPane: React.FC<TaskListPaneProps> = ({
                                 </div>
                                 <div className="sp-task-row-meta">
                                   <span className="sp-agent-speaker-tag">
-                                    <AgentLogo agent={agent} size="sm" />
-                                    <span>{brand.name}</span>
+                                    <AgentLogo agent={item.cliId ? cliLogo(item.cliId) : agent} size="sm" />
+                                    <span>{item.cliId ? cliNames[item.cliId] : brand.name}</span>
                                   </span>
                                   <span className="s-mono">
                                     {attention

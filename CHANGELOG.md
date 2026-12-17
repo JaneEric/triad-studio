@@ -1,5 +1,34 @@
 # 更新履历
 
+## [v0.3.0](https://github.com/JaneEric/triad-studio/releases/tag/v0.3.0) · 2026-12-17
+
+现在只装一个 CLI 就能开始。你可以在 Windows 上双击启动，把已登录的工具分配给不同角色，再把每天重复的检查交给定时任务。
+
+### 相比 v0.2.0
+
+| 场景 | v0.2.0 | v0.3.0 |
+| --- | --- | --- |
+| 安装启动 | 主要面向 macOS，按步骤安装和构建 | 新增 Windows `start.bat`，两端都能用 `npm run studio`。适配文件夹选择、命令路径与停止进程 |
+| 连接工具 | 围绕 Antigravity 和 Codex 配置 | 首次启动引导与「设置 → 本地 CLI」支持扫描、指定路径、Link 和重新检测。13 个选项覆盖 12 种 CLI，含 WorkBuddy。两个 Antigravity 选项共用 `agy` |
+| 角色分工 | Gemini 统筹、Claude 顾问、Codex 执行 | 拖拽分配三个角色，支持单工具或双工具组合，可关闭顾问或要求执行前评审 |
+| 额度不足 | 查看额度和 Claude 用量提醒 | 顶栏分别显示 5H 和 Total。顾问可跳过、改用备用模型或询问。执行端按备用顺序每轮最多接力一次，写入策略变化时先确认 |
+| 输入与回看 | 在设置里调整默认模型，按时间查看每条命令 | 输入框可临时调整 CLI、模型、推理强度与顾问，成功发送后恢复默认。连续命令折叠并标记失败次数，可展开查看原文 |
+| 日常自动化 | 手动发起任务 | 新增分钟间隔和五字段 Cron。默认只读，写入需显式授权。错过后可手动补跑，连续失败三次自动暂停 |
+| 首次使用与排障 | 手填任务，手动收集环境信息 | 新增代码、数据、自媒体、UI 四种预设。通过 ⌘K 或 Ctrl+K 查看已安装的 Skills 与 MCP，或预览和下载脱敏诊断 |
+
+保留优先派单、停止与续接、逐轮报告和历史对话。修复首次使用时缺少 Codex 用量记录可能误判为额度耗尽的问题。
+
+### 安装与升级
+
+1. 停止旧版任务和服务，备份项目及用户主目录下的 `.triad-studio`。
+2. 下载下方的 `triad-studio.zip` 和 `triad-studio.zip.sha256`，校验后解压到新目录。
+3. 准备 Node.js 24+、npm 和至少一个已登录的 CLI。在源码目录运行 `npm run studio`，Windows 也可以双击 `start.bat`。
+4. 打开 `http://127.0.0.1:4325/`，确认工具连接、角色、模型与写入权限。
+
+工作台复用本机 CLI 登录状态。模型请求可能联网并消耗账号额度。额度显示与可用参数取决于 CLI 版本和账号。定时任务需要本机服务保持运行。
+
+[安装指南](https://github.com/JaneEric/triad-studio/blob/v0.3.0/docs/install.md) · [使用指南](https://github.com/JaneEric/triad-studio/blob/v0.3.0/docs/usage.md) · [查看完整代码差异](https://github.com/JaneEric/triad-studio/compare/v0.2.0...v0.3.0)
+
 ## [v0.2.0](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0) · 2026-12-17
 
 这次更新集中在多轮任务。你可以决定等待中的任务谁先启动，停止后不用担心旧指令重新派单，续接时也能看清每一轮的命令和报告。

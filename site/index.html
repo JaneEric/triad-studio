@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <title>Triad Studio · 三个模型，一个工作台</title>
-  <meta name="description" content="在本机用 Gemini 对话，让 Claude 评审关键决策、Codex 编写代码并运行测试。探索 Triad Studio 的协作流程与安装指南。">
+  <title>Triad Studio · 多种工具，一个工作台</title>
+  <meta name="description" content="在 macOS 或 Windows 连接本机 AI CLI，自由分配统筹、顾问和执行角色，查看对话和定时任务。">
   <!--head-->
 </head>
 <body>
@@ -11,8 +11,8 @@
     <section class="hero">
       <canvas aria-hidden="true"></canvas>
       <div class="intro">
-        <h1>三个模型，一个工作台<span>.</span></h1>
-        <p>和 Gemini 聊需求，让 Claude 把关，交给 Codex 写代码。</p>
+        <h1>多种工具，一个工作台<span>.</span></h1>
+        <p>从一个 AI CLI 开始，按需分配统筹、顾问和执行。</p>
         <div class="actions">
           <a class="button primary" href="./docs/">开始安装 <i data-icon="arrow"></i></a>
           <button class="button" id="play"><i data-icon="play"></i>观看演示</button>
@@ -23,7 +23,7 @@
     <section class="wrap workflow" id="flow">
       <div class="overline">01 &nbsp; / &nbsp; Workflow</div>
       <h2>从一句话，到一次可检查的改动<span>.</span></h2>
-      <p class="sub">只需说清目标和限制。简单问题直接答，需要设计判断和实际改动时，三个模型接力完成。</p>
+      <p class="sub">你可以自由分配角色。下面用 Gemini、Claude 和 Codex 演示一次协作。</p>
       <div class="steps">
         <article><b>Gemini</b><h3>听懂你要做什么</h3><p>结合当前项目和前文，把口头想法变成任务。临时改主意，接着说就好。</p></article>
         <article><b>Claude</b><h3>帮你做关键取舍</h3><p>涉及界面层次、交互细节或架构分歧时，先给出建议，再把结论交给执行者。</p></article>
@@ -34,12 +34,12 @@
     <section class="wrap faq" id="faq">
       <div><div class="overline">02 &nbsp; / &nbsp; FAQ</div><h2>常见问题<span>.</span></h2></div>
       <div>
-        <details><summary>v0.2.0 更新了什么？</summary><p>优先任务会先于排队中的常规任务启动。你可以不选项目直接咨询 Claude，停止后旧指令不会重新启动任务。历史列表也能找到最近 120 条之前的对话。<a href="https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0">查看更新履历和下载文件</a></p></details>
-        <details><summary>需要准备哪些账号？</summary><p>Gemini 和 Claude 通过 Antigravity CLI（agy）调用，Codex 通过 Codex CLI 调用。分别登录后，确认账号能使用所选模型。源码不含订阅或额度。</p></details>
-        <details><summary>每次都会调用三个模型吗？</summary><p>不会。Gemini 可以直接回答问题，也可以单独请 Claude 评审或把任务交给 Codex。需要先定方案再动手时，才会走完整流程。</p></details>
+        <details><summary>v0.3.0 更新了什么？</summary><p>新增 Windows 启动入口、13 个 CLI 接入选项、角色分工、额度接力和定时任务。输入框可以临时切换本轮模型。<a href="https://github.com/JaneEric/triad-studio/releases/tag/v0.3.0">查看更新履历和下载文件</a></p></details>
+        <details><summary>需要准备哪些账号？</summary><p>登录一个支持的 CLI 就能开始。经典组合使用 Antigravity 和 Codex，具体模型取决于账号权限。源码不含订阅或额度。</p></details>
+        <details><summary>每次都会调用三个模型吗？</summary><p>不会。单个工具可以兼任统筹与执行，顾问可以关闭，也能按需评审或在执行前评审。</p></details>
         <details><summary>文件和对话都留在本地吗？</summary><p>项目、附件和任务记录保存在本机。调用模型时，相关上下文和工具读取的内容可能发给服务商。浏览器语音识别也可能联网，请勿输入敏感信息。</p></details>
-        <details><summary>可以只看建议，不允许改文件吗？</summary><p>在设置中将 Codex 设为「只读」，保留 Gemini 的「规划模式」和 Claude 的「按需确认」。首次体验建议选一个空目录。</p></details>
-        <details><summary>如何更新或迁移到另一台 Mac？</summary><p>先停止服务，备份工作目录和 ~/.triad-studio/。在新版本目录运行安装与构建命令。换机器后需重新登录两个 CLI，并检查项目的绝对路径。</p></details>
+        <details><summary>可以只看建议，不允许改文件吗？</summary><p>在模型与权限中检查所选工具的只读或规划模式。定时任务默认只读。首次体验建议选一个空目录。</p></details>
+        <details><summary>如何更新或迁移到另一台电脑？</summary><p>先停止服务，备份工作目录和 ~/.triad-studio/。在新版本目录运行安装与构建命令。换机器后需重新登录所用的 CLI，并检查项目的绝对路径。</p></details>
       </div>
     </section>
   </main>

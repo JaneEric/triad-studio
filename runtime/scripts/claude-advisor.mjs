@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { cliCommand } from "./cli-command.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -169,7 +170,7 @@ function runAgyConsult({ model, effort, fullAccess, prompt, cwd, timeoutSeconds 
     if (effort) args.push("--effort", effort);
     if (fullAccess) args.push("--dangerously-skip-permissions");
     args.push("-p", prompt);
-    const child = spawn(bin, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(...cliCommand(bin, args), { cwd, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     let timedOut = false;

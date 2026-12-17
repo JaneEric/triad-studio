@@ -1,5 +1,5 @@
 import gemini from "./vendor/gemini.svg";
-import { type HTMLAttributes } from 'react';
+import type { HTMLAttributes } from 'react';
 import '../primitives/primitives.css';
 import type { IconSize } from '../primitives/Icons';
 import type { Agent } from "../domain/AgentGlyph";
@@ -10,8 +10,8 @@ export const AGENT_BRAND = {
   codex: { name: "Codex", color: "var(--accent-codex)" }
 } satisfies Record<Agent, { name: string; color: string }>;
 
-export interface AgentLogoProps extends HTMLAttributes<HTMLSpanElement> {
-  agent: Agent;
+export interface AgentLogoProps<T extends string = Agent> extends HTMLAttributes<HTMLSpanElement> {
+  agent: T;
   size?: IconSize;
   monochrome?: boolean;
   className?: string;
@@ -55,7 +55,28 @@ const viewBoxes = {
   codex: "0 0 24 23.787"
 } satisfies Record<Agent, string>;
 
-export function AgentLogo({ agent, size = "lg", className = "", monochrome = true, ...props }: AgentLogoProps) {
+// Small monochrome monograms for local tools. Unknown IDs use a terminal prompt.
+const cliMarks = new Map([
+  ["agy-gemini", marks.gemini], ["gemini-cli", marks.gemini],
+  ["agy-claude", marks.claude], ["claude-code", marks.claude],
+  ["qwen", "M12 2a9 9 0 1 0 4.5 16.8L20 22l2-2-3.2-3.4A9 9 0 0 0 12 2Zm0 3a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"],
+  ["kimi", "M3 3h3.5v18H3zm15 0h4l-9 9 9 9h-4l-9.5-9z"],
+  ["codebuddy", "M1 4h3.5L8 16l3-9h2l3 9 3.5-12H23l-5.5 16h-3L12 13l-2.5 7h-3Z"],
+  ["copilot", "M6 4h12l4 4v9l-5 3H7l-5-3V8Zm1 3L5 9v6l3 2h8l3-2V9l-2-2Zm1 3h2v4H8zm6 0h2v4h-2z"],
+  ["cursor-agent", "M3 2l18 10-8 1-4 8Z"],
+  ["opencode", "M3 3h18v18H3Zm4 4v10h10V7Z"],
+  ["trae", "M2 4h20v3H2Zm8.5 5h3v12h-3Z"],
+  ["iflow", "M2 11h3v6H2zm6-6h3v14H8zm6 3h3v8h-3zm6-4h3v8h-3z"]
+]);
+
+export function AgentLogo({ agent, size = "lg", className = "", monochrome = true, ...props }: AgentLogoProps<string>) {
+  if (agent !== "gemini" && agent !== "claude" && agent !== "codex") {
+    return <span className={`agent-icon ${className}`.trim()} data-agent={agent} data-icon-size={size} aria-hidden="true" {...props}>
+      <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" focusable="false" aria-hidden="true">
+        <path d={cliMarks.get(agent) ?? "M3 5l7 7-7 7-2-2 5-5-5-5Zm9 11h10v3H12Z"} />
+      </svg>
+    </span>;
+  }
   return (
     <span className={`agent-icon ${className}`.trim()} data-agent={agent} data-icon-size={size}
       aria-hidden="true" data-brand={!monochrome || undefined} {...props}>

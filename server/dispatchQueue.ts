@@ -1,28 +1,33 @@
-// Serialize only the short structured launch handshake, never the background
-// execution. Pending requests at the same priority remain FIFO.
+// Only serialize launch. A direct CLI releases its slot at spawn, a background
+// dispatcher when it returns the job id. Failure before either must also release.
 export class DispatchQueue {
-  private waiting: { high: boolean; run: () => Promise<void> }[] = [];
+  private waiting: { priority: "normal" | "high"; start: () => void }[] = [];
   private busy = false;
 
-  submit<T>(priority: "normal" | "high", launch: () => Promise<T>): Promise<T> {
+  submit<T>(priority: "normal" | "high", launch: (started: () => void) => Promise<T>) {
     return new Promise<T>((resolve, reject) => {
-      this.waiting.push({ high: priority === "high", run: async () => {
-        try { resolve(await launch()); }
+      const start = async () => {
+        let released = false;
+        const release = () => {
+          if (released) return;
+          released = true;
+          this.busy = false;
+          this.next();
+        };
+        try { resolve(await launch(release)); }
         catch (error) { reject(error); }
-      } });
-      void this.drain();
+        finally { release(); }
+      };
+      this.waiting.push({ priority, start });
+      this.next();
     });
   }
 
-  private async drain() {
-    if (this.busy) return;
+  private next() {
+    if (this.busy || !this.waiting.length) return;
     this.busy = true;
-    try {
-      while (this.waiting.length) {
-        const index = this.waiting.findIndex(item => item.high);
-        const [next] = this.waiting.splice(Math.max(0, index), 1);
-        await next.run();
-      }
-    } finally { this.busy = false; }
+    const firstHigh = this.waiting.findIndex(item => item.priority === "high");
+    const [job] = this.waiting.splice(Math.max(0, firstHigh), 1);
+    job.start();
   }
 }

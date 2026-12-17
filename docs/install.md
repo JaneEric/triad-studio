@@ -1,82 +1,66 @@
 # 安装并启动
 
-Triad Studio 是运行在本机的多模型工作台。推荐使用 macOS、Node.js 24 和桌面版 Chrome。工作台连接你已有的命令行工具，需要联网调用模型。请先确认服务所在地区、账号权限、费用和使用条款。
+准备 Node.js 24 或更高版本、npm 和至少一个可用的 AI 命令行工具。可以先启动工作台，再按照引导安装或登录 CLI。源码自带调度脚本，不含模型、账号或订阅额度。
 
 ## 升级已有工作台
 
-1. 等待任务完成或在工作台中停止任务，再回到终端按 `Control + C` 停止旧服务。备份项目目录和 `~/.triad-studio/`，其中包含设置、会话、附件和任务记录。
-2. 从 [v0.2.0 发布页](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0) 的 Assets 下载 `triad-studio.zip` 和 `triad-studio.zip.sha256`，保存在同一目录。校验文件只对应同名附件，不能用于 GitHub 自动生成的 Source code 压缩包。
-3. 在下载目录运行 `shasum -a 256 -c triad-studio.zip.sha256`。看到 `triad-studio.zip: OK` 后，解压到一个新目录。用 Git 安装的用户也可以在干净的克隆中切到 `v0.2.0` 标签，保留本地修改。
-4. 进入新版的 `package.json` 所在目录，依次运行 `npm ci`、`npm run doctor`、`npm run build` 和 `npm start`。不要复制旧的 `node_modules` 或 `dist`。
-5. 打开[本地工作台](http://127.0.0.1:4325/)，检查历史对话、项目路径和访问权限。确认新版正常前保留旧源码和备份。
+先停止运行中的任务，暂停定时任务，在旧终端按 `Ctrl+C`。备份项目目录和主目录中的 `.triad-studio`，Windows 上通常位于 `%USERPROFILE%\.triad-studio`。保留旧版程序，解压新版到新目录。不要复制旧版依赖或构建输出。
 
-## 让 Agent 帮你安装
+同一系统账号启动时沿用数据目录。v0.3.0 会读取旧设置并补充角色配置。检查「本地 CLI」「角色分工」「模型与权限」和项目路径。换电脑后需在新机分别登录 CLI，重新指定机器相关的路径。若要回退，停止新服务，先保存新增数据，再恢复对应版本的备份。
 
-复制下面整段提示词，发给你常用的 AI Agent。能操作本机终端的 Agent 可以直接安装，聊天助手会逐步指导你。Triad Studio 复用本机的命令行登录状态，无需另绑账号。
+## 下载和校验
 
-```text
-请帮我在这台 Mac 上安装并启动 Triad Studio。
-如果你不能操作我的终端，请一次给我一个步骤，等我反馈后再继续。
+在 [v0.3.0 发布页](https://github.com/JaneEric/triad-studio/releases/tag/v0.3.0) 下载 `triad-studio.zip` 和 `triad-studio.zip.sha256` 到同一目录。校验文件对应同名附件，GitHub 自动生成的 Source code 压缩包有不同的校验值。
 
-1. 优先使用我提供的源码目录。没有源码时，把下面的项目下载到新目录，保留已有文件。
-   https://github.com/JaneEric/triad-studio
-2. 先读 docs/install.md，检查 Node.js 24、npm、Antigravity CLI（agy）和 Codex CLI（codex）。
-   按官方说明补齐缺少的工具，保留已有配置。需要管理员权限时先问我。
-3. 用 agy models 查看是否列出 Gemini 和 Claude，用 codex login status 检查登录状态。
-   复用已有登录。需要授权时，提示我亲自完成 agy login 或 codex login，完成后再检查。
-   不要读取或索要密码、验证码、密钥或登录凭据文件，也不要发送测试任务消耗额度。
-4. 在项目根目录依次运行 npm ci、npm run doctor、npm run build、npm start。
-   只在本机启动。如果 4325 端口被占用，用空闲端口启动，例如 PORT=4335 npm start。
-5. 检查工作台首页和 /api/health，确认服务名是 triad-studio。
-   告诉我实际访问地址、模型检查结果、停止和下次启动的方法。若有失败，说明卡在哪一步和怎么解决。
-```
-
-安装成功后可以直接[开始第一条对话](usage.md)。想自己安装，请从下面的第 01 步开始。
-
-## 01　准备命令行工具
-
-从 [Node.js 官网](https://nodejs.org/en/download) 安装 24.x，重新打开终端。已有 Node.js 版本管理器的用户可以在仓库根目录运行 `nvm install` 和 `nvm use`。
-
-按 [Antigravity CLI 安装指南](https://antigravity.google/docs/getting-started/?tab=cli) 安装命令行版。运行以下命令，根据提示完成登录。检查模型列表中是否同时有 Gemini 和 Claude。此项目通过 agy 调用 Claude，无需单独安装 Claude Code。
+macOS 在下载目录运行以下命令，显示 OK 后解压。
 
 ```sh
-node -v
-npm -v
-agy --version
-agy login
-agy models
+shasum -a 256 -c triad-studio.zip.sha256
 ```
 
-安装 [Codex CLI](https://developers.openai.com/codex/cli/)，在浏览器完成授权。已有可用版本可跳过第一行。
+Windows 在下载目录打开 PowerShell，运行以下命令。校验成功后解压。
+
+```powershell
+$expected = ((Get-Content .\triad-studio.zip.sha256 -Raw) -split '\s+')[0]
+if ((Get-FileHash .\triad-studio.zip -Algorithm SHA256).Hash -ne $expected) { throw 'SHA-256 mismatch' }
+Write-Output 'OK'
+```
+
+## 在本机启动
+
+在包含 `package.json` 的目录打开终端，确认 `node -v` 至少为 24，`npm -v` 能显示版本。
 
 ```sh
-npm install -g @openai/codex
-codex login
-codex login status
+npm run studio
 ```
 
-## 02　安装工作台
+Windows 也可双击 `start.bat`，macOS 可运行 `sh start.sh`。首次启动自动安装依赖，之后每次启动会重新构建。若 PowerShell 限制了脚本，可用 `npm.cmd run studio`。保留终端，看到服务启动提示后打开 [本机工作台](http://127.0.0.1:4325/)。[健康检查](http://127.0.0.1:4325/api/health) 应返回 `service` 为 `triad-studio`。
 
-取得源码 ZIP 并解压，在包含 `package.json` 的目录打开终端。可以先输入 `cd` 和空格，再把文件夹拖进终端，按回车。Git 用户在克隆的仓库根目录执行相同命令。
+如需分步安装或排查问题，可以依次执行以下命令。已完成构建且未修改源码时，下次可直接运行 `npm start`。
 
 ```sh
 npm ci
 npm run doctor
-```
-
-看到 Node、构建依赖、调度脚本、agy 和 codex 五项通过后继续。检查只读取本机版本，不能确认账号是否有额度。两个 CLI 都准备好后，也可以直接在源码目录执行 `sh start.sh` 完成安装、检查、构建和启动。
-
-## 03　启动服务
-
-```sh
 npm run build
 npm start
 ```
 
-等终端显示 Studio server listening，打开 [本地工作台](http://127.0.0.1:4325/)。保持终端运行。下次直接在同一目录运行 `npm start`。按 Control + C 停止服务，后台任务要先在工作台里停止。
+## 连接第一个 CLI
 
-右上角打开「设置」，刷新模型列表，按账号实际支持情况选择模型、思考程度和访问权限，点击「保存设置」。首次运行请保留默认权限。
+1. 使用你信任的发行渠道安装 CLI。在终端按该工具的指引登录，例如 `codex login` 或 `agy login`。已有可用登录状态时无需重新登录。
+2. 在「连接本地 CLI」或「设置 → 本地 CLI」点「重新扫描」。确认可执行文件和账号状态后，点 **Link**。工具未列出时展开「未安装」，填写可信可执行文件的绝对路径。
+3. 在「角色分工」确认分配。只连接一个工具时，它兼任统筹和执行，顾问关闭。要恢复经典组合，可连接 Antigravity Gemini、Claude AGY 和 Codex。
+4. 在「模型与权限」检查可用模型和目录权限。先用空目录试一次只读任务，再接入真实项目。详见[使用指南](usage.md)和[权限与数据](privacy.md)。
 
-![设置中的三个模型与默认权限，候选模型仅作示例](images/settings.png)
+Windows 上的 Antigravity 自动模式要求系统版本达到 Windows 11 24H2 对应的构建号。旧系统上保留规划模式，写入时不强制开启自动批准。具体 CLI 的平台支持以本机版本为准。
 
-可以先读[第一条对话](usage.md)，或查看[故障排查](troubleshooting.md)。
+## 让 Agent 帮你安装
+
+将下面的内容发给可以操作本机终端的助手。
+
+```text
+请按 Triad Studio v0.3.0 安装指南检查 Node.js、npm 和已有 CLI。优先使用我提供的源码，
+或从 https://github.com/JaneEric/triad-studio/releases/tag/v0.3.0 下载并校验同名 ZIP。
+保留旧目录和用户数据，解压到新目录。登录由我本人完成，不读取或索取凭据。
+运行 npm run studio，检查首页与 /api/health。不要发送测试任务。告诉我本机地址和停止方法。
+```

@@ -1,81 +1,73 @@
 # Triad Studio
 
-[English](README.en.md) · [下载 v0.2.0](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0) · [更新履历](CHANGELOG.md) · [安装与升级](docs/install.md) · [使用指南](docs/usage.md) · [故障排查](docs/troubleshooting.md)
+[English](README.en.md) · [下载 v0.3.0](https://github.com/JaneEric/triad-studio/releases/tag/v0.3.0) · [更新履历](CHANGELOG.md) · [安装与升级](docs/install.md) · [使用指南](docs/usage.md) · [故障排查](docs/troubleshooting.md)
 
-**三个模型，一个工作台。** 你和 Gemini 说需求，Claude 帮你判断设计和架构取舍，Codex 在本地项目里改代码、跑检查。每个项目的对话、命令和结果都在同一个窗口里。
+**把常用的 AI 命令行工具放进同一个本地工作台。** 一个 CLI 就能开始。你也可以让 Gemini 梳理需求、Claude 评审方案、Codex 修改项目，再从同一段对话查看命令、文件变化和结果。
 
-面向 macOS。工作台复用 Antigravity CLI 和 Codex CLI 的登录状态，无需在工作台填写 API Key。调用模型时，相关内容可能发给服务商并消耗账号额度。详见[权限与数据](docs/privacy.md)。
+![Triad Studio v0.3.0 的角色分工页，示例配置中 Gemini 统筹、Claude AGY 评审、Codex 执行](docs/images/settings.png)
 
-## v0.2.0 有哪些变化？
+## 从 v0.2.0 升级，有什么变化？
 
-相比 0.1.0，最直接的变化是可以控制派单顺序、在原对话重试，以及核对每一轮执行结果。
+| 你想做的事 | v0.3.0 的用法 |
+| --- | --- |
+| 在 Windows 上启动 | 双击 `start.bat`。macOS 和 Windows 也都可以运行 `npm run studio` |
+| 只用一个 CLI，或换个工具负责执行 | 在「设置 → 本地 CLI」连接工具，再到「角色分工」拖拽分配统筹、顾问和执行。顾问可关闭 |
+| 应对额度不足 | 在「额度与备用」设置阈值和备用顺序。每轮最多接力一次，写入策略变化时先确认 |
+| 只为这一轮换个模型 | 点击输入框下方的模型选择器，调整执行 CLI、模型、推理强度或顾问。成功发送后恢复默认 |
+| 快速看懂执行经过 | 连续命令折叠成组，保留失败计数，展开可查看详情 |
+| 每个工作日检查项目 | 通过侧栏或 `⌘K` / `Ctrl+K` 创建定时任务。默认只读，工作台服务需保持运行 |
 
-- **急活先启动。** 按 `⌘K` 新建结构化任务单，检查项目目录，选「优先」。任务会排在等待中的常规任务前面，已运行的任务继续执行。
-- **没有项目也能问 Claude。** 工作目录留空即可单独咨询。当前对话中 Codex 累计失败两轮后，可选「排查问题」。
-- **停得住，接得上。** 停止后旧指令不会重启任务。首次启动未建立会话时，可在原对话重试。每轮只复核本轮生成的报告。
-- **找回早期对话。** 历史列表不再截断到最近 120 条。另修复了部分中文乱码和额度重置时间偏差。
-
-[逐项对比 0.1.0 与 0.2.0](CHANGELOG.md) · [查看代码差异](https://github.com/JaneEric/triad-studio/compare/dd4d66cdfc570628f90423f1b25468e5b54ef217...v0.2.0)
-
-**已有用户升级**　先停止任务和服务，备份项目与 `~/.triad-studio/`。从 [Release](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0) 下载 `triad-studio.zip`，解压到新目录，按[升级步骤](docs/install.md#升级已有工作台)重新安装依赖、构建和启动。
-
-![Triad Studio 官网与交互示例，使用虚构的作品集项目演示三模型协作](docs/images/overview.png)
-
-## 试一个日常任务
-
-> 我想把作品集首页做得像本摄影杂志。大图要有冲击力，也要让人知道下面还有作品。先帮我想清楚布局，再动手改，最后检查一下图片路径和导航。
-
-Gemini 根据请求选择处理方式。它可以直接回答、单独请求 Claude 建议、安排 Codex 执行，或先评审再实现。最后一种路径还会把执行报告交回 Gemini 复核。你可以继续补充要求、查看命令或停止正在执行的任务。
+[逐项对比 v0.2.0 与 v0.3.0](CHANGELOG.md) · [查看代码差异](https://github.com/JaneEric/triad-studio/compare/v0.2.0...v0.3.0)
 
 ## 快速开始
 
-### 让 Agent 帮你安装
+准备 **Node.js 24+、npm 和至少一个已登录的 CLI**。工作台自带调度脚本，无需另装插件。首次安装依赖需要联网。
 
-复制下面整段提示词，发给你常用的 AI Agent。能操作本机终端的 Agent 可以直接安装，聊天助手会逐步指导你。Triad Studio 复用本机的命令行登录状态，无需另绑账号。
-
-```text
-请帮我在这台 Mac 上安装并启动 Triad Studio。
-如果你不能操作我的终端，请一次给我一个步骤，等我反馈后再继续。
-
-1. 优先使用我提供的源码目录。没有源码时，把下面的项目下载到新目录，保留已有文件。
-   https://github.com/JaneEric/triad-studio
-2. 先读 docs/install.md，检查 Node.js 24、npm、Antigravity CLI（agy）和 Codex CLI（codex）。
-   按官方说明补齐缺少的工具，保留已有配置。需要管理员权限时先问我。
-3. 用 agy models 查看是否列出 Gemini 和 Claude，用 codex login status 检查登录状态。
-   复用已有登录。需要授权时，提示我亲自完成 agy login 或 codex login，完成后再检查。
-   不要读取或索要密码、验证码、密钥或登录凭据文件，也不要发送测试任务消耗额度。
-4. 在项目根目录依次运行 npm ci、npm run doctor、npm run build、npm start。
-   只在本机启动。如果 4325 端口被占用，用空闲端口启动，例如 PORT=4335 npm start。
-5. 检查工作台首页和 /api/health，确认服务名是 triad-studio。
-   告诉我实际访问地址、模型检查结果、停止和下次启动的方法。若有失败，说明卡在哪一步和怎么解决。
-```
-
-### 手动安装
-
-面向 macOS 桌面。准备 Node.js 24、[Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) 和 [Codex CLI](https://developers.openai.com/codex/cli/)。先用 `agy login` 和 `codex login` 登录，用 `agy models` 确认 Gemini 和 Claude 可用。模型能力、计费和地区限制取决于你的账户。
-
-在源码目录中运行以下命令。
+1. 从 [GitHub Release](https://github.com/JaneEric/triad-studio/releases/tag/v0.3.0) 下载 `triad-studio.zip`，解压到新目录。**从旧版升级**时先停止任务与服务，备份项目和用户主目录下的 `.triad-studio`。
+2. 在含有 `package.json` 的目录打开终端，运行以下命令。Windows 也可双击 `start.bat`。
 
 ```sh
-npm ci
-npm run doctor
-npm run build
-npm start
+npm run studio
 ```
 
-打开 [127.0.0.1:4325](http://127.0.0.1:4325/)，在设置中核对模型和权限。点击「新对话」，选一个已有项目，或只填名称，首次发送时会在 `~/Documents/Triad Studio/` 下建目录。也可使用 `sh start.sh` 一键执行上述四步。
+3. 保留终端，打开 [本机工作台](http://127.0.0.1:4325/)。在「连接本地 CLI」中点击 **Link**，确认角色与权限。
+4. 选一个测试目录，试着问「只读查看这个项目，告诉我启动入口、测试命令和最值得先看的三个文件」。退出前先停止运行中的任务，再在终端按 `Ctrl+C`。
 
-**请先在空目录试用。** 工作台服务只监听本机，无多用户认证。默认允许 Codex 写入项目，请为需要保护的项目切换到只读。任务日志与附件保存在 `~/.triad-studio/`，模型请求可能将上下文发送给服务提供方。不要暴露服务端口或提交凭据。详见[安全说明](SECURITY.md)。
+![新对话首页，包含代码开发、数据分析、自媒体脚本和 UI 评审四种预设](docs/images/new-chat.png)
 
-## 官网和开发
+*截图来自隔离的演示环境。可用模型、额度和权限以你的 CLI 与账号为准。*
 
-- `npm run site` 构建并在 [4390 端口](http://127.0.0.1:4390/) 预览官网。示例为本地回放，不调用模型。
-- `npm run build:site` 生成独立静态官网和文档。Git 仓库中会附上当前提交的源码 ZIP 和 SHA-256。解压版不含 Git 历史，重建官网时隐藏下载按钮。
-- `npm run typecheck` 检查类型和 UI 规范。首次测试安装浏览器 `npx playwright install chromium`，再执行 `npm test`。
-- 工作台支持简体中文、英语、繁體中文（台灣、香港）。安装文档与官网以简体中文为主。
+### 让 Agent 帮你安装
 
-[参与贡献](CONTRIBUTING.md) · [版本记录](CHANGELOG.md) · [发布清单](docs/RELEASE.md)
+```text
+请帮我安装或升级 Triad Studio v0.3.0。无法操作终端时，请逐步指导我。
+优先使用我提供的源码，否则从 https://github.com/JaneEric/triad-studio/releases/tag/v0.3.0
+下载 triad-studio.zip 和同名 .sha256 校验文件，核对后解压到新目录。保留旧目录和用户数据。
+阅读 docs/install.md，检查 Node.js 24+、npm 和我已安装的 AI CLI。需要登录时由我本人完成。
+不要读取或索取任何凭据，不发送模型测试任务。只在本机运行 npm run studio。
+检查首页和 /api/health 的 service 是否为 triad-studio，告诉我访问地址、如何连接 CLI 及停止服务。
+```
 
-## 许可
+## 可连接哪些工具？
 
-[Oliver Chen](https://github.com/JaneEric) 与 Triad Studio 贡献者的原创代码采用 [MIT](LICENSE)。品牌、字体、第三方图标和依赖见[第三方声明](THIRD_PARTY_NOTICES.md)。本项目独立开发，未获相关模型厂商背书，不附带模型、CLI、订阅或额度。
+13 个接入选项覆盖 12 种 CLI。Antigravity 中的 Gemini 和 Claude 共用一个命令，独立的 Gemini CLI 和 Claude Code 可以分别连接。
+
+| 工具 | 本机命令 |
+| --- | --- |
+| Antigravity Gemini、Claude AGY | `agy` |
+| OpenAI Codex、Claude Code、Gemini CLI | `codex`、`claude`、`gemini` |
+| Qwen Code、Kimi Code、WorkBuddy | `qwen`、`kimi`、`codebuddy` |
+| GitHub Copilot CLI、Cursor Agent、OpenCode | `copilot`、`cursor-agent` 或 `agent`、`opencode` |
+| Trae CLI、iFlow CLI | `traecli` 或 `trae`、`iflow` |
+
+不同版本对登录检测、只读模式、推理强度、额度和流式输出的支持各有差异。按 `⌘K` / `Ctrl+K` 可查看已安装的 Skills 与 MCP，或预览并导出脱敏诊断。
+
+## 权限与开发
+
+工作台监听本机 `127.0.0.1`，复用各 CLI 的登录状态，无需在工作台填写 API Key。CLI 可能向服务商发送项目内容并消耗额度。普通执行任务可写项目，定时任务需单独授权写入。请先检查权限，避免暴露本机端口。
+
+[权限与数据](docs/privacy.md) · [安全报告](SECURITY.md) · [参与贡献](CONTRIBUTING.md) · [发布流程](docs/RELEASE.md)
+
+运行 `npm run site` 可在 [本机预览介绍页](http://127.0.0.1:4390/) 和交互示例。静态站点与工作台服务独立运行。
+
+[MIT 许可](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)

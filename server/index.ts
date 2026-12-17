@@ -1,7 +1,13 @@
+import { claudeCodeUsage } from "./claudeCodeQuota.js";
+import { discoverClis, readCliConfig, saveCliConfig } from "./adapters/discover.js";
+import { CLI_REGISTRY } from "./adapters/registry.js";
+import { Scheduler, ScheduleError } from "./scheduler.js";
+import { buildDiagnostics, recentErrors } from "./diagnostics.js";
+import { scanExtensions } from "./extensions.js";
+import { expandHome } from "./platform.js";
 import { recoverDeliveries } from "./delivery.js";
-import { enqueueTurn } from "./turns.js";
-import { DispatchQueue } from "./dispatchQueue.js";
-import { chatId, chooseProjectFolder, projectFolder, readChat, operationFolder } from "./chats.js";
+import { enqueueTurn, validateTurnOverride } from "./turns.js";
+import { consultationFolder, chatId, chooseProjectFolder, projectFolder, readChat } from "./chats.js";
 import { canDictate, transcribe } from "./dictation.js";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -16,9 +22,10 @@ import {
   INTERVENTIONS_DIR,
   addCustomProject,
   cancelCodexTask,
+  chatLedgerEntry,
   collectModelsCatalog,
-  collectSnapshot,
-  dispatchCodexTask,
+  collectSnapshot as collectStudioSnapshot,
+  displayConfig,
   conversationTarget,
   readConfig,
   readCustomProjects,
@@ -33,18 +40,16 @@ import {
   saveConfig,
   saveIntervention,
   safeId,
-  setAutoTitleListener,
-  startClaudeConsult
+  setAutoTitleListener
 } from "./collectors.js";
 import type { AttachmentRef, InterventionRecord } from "./streamParser.js";
-import type { ActiveRun, LedgerEntry, StudioConfig } from "./types.js";
+import type { ActiveRun, CliPreference, CliSnapshot, LedgerEntry, StudioConfig } from "./types.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, "..", "dist");
 
 const PORT = Number(process.env.PORT || readConfig().studioPort || 4325);
 const HOST = "127.0.0.1";
-const dispatchQueue = new DispatchQueue();
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -71,6 +76,16 @@ const MIME: Record<string, string> = {
   ".md": "text/markdown; charset=utf-8",
   ".ico": "image/x-icon"
 };
+
+let scheduler: Scheduler;
+let ledgerErrors: ReturnType<typeof recentErrors> = [];
+
+// Reuse normal ledger updates. Diagnostics must not trigger new quota or title jobs.
+async function collectSnapshot(options: Parameters<typeof collectStudioSnapshot>[0]) {
+  const snapshot = await collectStudioSnapshot(options);
+  ledgerErrors = recentErrors(snapshot.ledger);
+  return snapshot;
+}
 
 let simActiveRuns: ActiveRun[] = [];
 let simLedger: LedgerEntry[] = [];
@@ -102,22 +117,60 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown) {
   res.end(body);
 }
 
-class BodyError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+class RequestError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
 }
 
 async function readBody(req: http.IncomingMessage, maxBytes = 256 * 1024): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > maxBytes) throw new BodyError(413, "Payload too large");
+    if (size > maxBytes) {
+      req.resume();
+      throw new RequestError("Payload too large", 413);
+    }
     chunks.push(chunk);
   }
-  const raw = Buffer.concat(chunks).toString("utf8");
+  const raw = Buffer.concat(chunks, size).toString("utf8");
   if (!raw.trim()) return {};
   try { return JSON.parse(raw); }
-  catch { throw new BodyError(400, "Invalid JSON"); }
+  catch { throw new RequestError("Invalid JSON", 400); }
+}
+
+// Share pending scans. Chain single-CLI refreshes so concurrent links cannot
+// overwrite each other or be reverted by an older full scan finishing late.
+type Scan = Omit<CliSnapshot, "onboardingCompleted">;
+let cliCache: { expires: number; scan: Promise<Scan> } | undefined;
+
+async function cliSnapshot(fresh = false, changedId?: string): Promise<CliSnapshot> {
+  if (fresh || !cliCache || cliCache.expires <= Date.now()) {
+    cliCache = {
+      expires: Date.now() + 30_000,
+      scan: discoverClis().then(clis => ({ clis, scannedAt: new Date().toISOString() }))
+    };
+  } else if (changedId) {
+    cliCache.scan = Promise.all([cliCache.scan, discoverClis({ only: changedId })]).then(([previous, [updated]]) => ({
+      ...previous, clis: previous.clis.map(cli => cli.id === changedId ? updated : cli)
+    }));
+  }
+  const pending = cliCache.scan;
+  try {
+    return { ...await pending, onboardingCompleted: readCliConfig().onboardingCompleted };
+  } catch (error) {
+    if (cliCache?.scan === pending) cliCache = undefined;
+    throw error;
+  }
+}
+
+function validCliPatch(body: unknown): body is CliPreference {
+  if (!body || typeof body !== "object" || Array.isArray(body) || !Object.keys(body).length) return false;
+  return Object.entries(body).every(([key, value]) => {
+    if (key === "linked" || key === "manualReady") return typeof value === "boolean";
+    if (key !== "customPath" || typeof value !== "string" || /[\x00-\x1f]/.test(value)) return false;
+    const file = value.trim();
+    return !file || (file !== "~" && path.isAbsolute(expandHome(file)));
+  });
 }
 
 function serveStatic(reqPath: string, res: http.ServerResponse) {
@@ -163,6 +216,88 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === "/api/diagnostics" && req.method === "GET") {
+      try {
+        const { clis } = await cliSnapshot();
+        sendJson(res, 200, buildDiagnostics(clis, displayConfig().resolvedRoles, ledgerErrors,
+          id => readInterventions(id).at(-1)?.error));
+      } catch {
+        sendJson(res, 500, { error: "无法生成诊断报告" });
+      }
+      return;
+    }
+
+    if (pathname === "/api/extensions" && req.method === "GET") {
+      try { sendJson(res, 200, await scanExtensions()); }
+      catch { sendJson(res, 500, { error: "无法读取扩展" }); }
+      return;
+    }
+
+    const scheduleRoute = /^\/api\/schedules(?:\/([\w-]+)(\/run)?)?$/.exec(pathname);
+    if (scheduleRoute) {
+      const [, id, run] = scheduleRoute;
+      if (!id && req.method === "GET") {
+        sendJson(res, 200, { schedules: scheduler.list() });
+      } else if (run && req.method === "POST") {
+        const { schedule, done } = scheduler.run(id);
+        done.catch(() => console.error("Unable to persist schedule result"));
+        sendJson(res, 202, { schedule });
+      } else if (!run && (id ? req.method === "PUT" : req.method === "POST")) {
+        const body = await readBody(req).catch(() => null);
+        sendJson(res, id ? 200 : 201, { schedule: scheduler.save(body, id) });
+      } else if (id && !run && req.method === "DELETE") {
+        scheduler.remove(id);
+        sendJson(res, 200, { ok: true });
+      } else {
+        sendJson(res, 405, { error: "Method not allowed" });
+      }
+      return;
+    }
+
+    if (pathname === "/api/clis" && req.method === "GET") {
+      sendJson(res, 200, await cliSnapshot(url.searchParams.get("fresh") === "1"));
+      return;
+    }
+
+    if (pathname === "/api/clis/scan" && req.method === "POST") {
+      sendJson(res, 200, await cliSnapshot(true));
+      return;
+    }
+
+    const link = /^\/api\/clis\/([^/]+)\/link$/.exec(pathname);
+    if (link && req.method === "PUT") {
+      const id = link[1];
+      if (!CLI_REGISTRY.some(cli => cli.id === id)) {
+        sendJson(res, 404, { error: "未知 CLI" });
+        return;
+      }
+      const patch = await readBody(req).catch(() => null);
+      if (!validCliPatch(patch)) {
+        sendJson(res, 400, { error: "无效的 CLI 设置" });
+        return;
+      }
+      // A manual confirmation belongs to the selected executable.
+      if (patch.customPath !== undefined && patch.customPath.trim() !== (readCliConfig().clis[id]?.customPath ?? "")) {
+        patch.manualReady ??= false;
+      }
+      saveCliConfig({ clis: { [id]: patch } });
+      if (id === "claude-code") claudeCodeUsage.clear();
+      const snapshot = await cliSnapshot(false, id);
+      sendJson(res, 200, { ok: true, cli: snapshot.clis.find(cli => cli.id === id), ...snapshot });
+      return;
+    }
+
+    if (pathname === "/api/clis/onboarding" && req.method === "POST") {
+      const body = await readBody(req).catch(() => null);
+      if (!body || typeof body !== "object" || !("completed" in body) || typeof body.completed !== "boolean") {
+        sendJson(res, 400, { error: "请提供引导完成状态" });
+        return;
+      }
+      const { onboardingCompleted } = saveCliConfig({ onboardingCompleted: body.completed });
+      sendJson(res, 200, { ok: true, onboardingCompleted });
+      return;
+    }
+
     if (pathname === "/api/snapshot" && req.method === "GET") {
       const forceQuota = url.searchParams.get("forceQuota") === "1";
       const snap = await collectSnapshot({ forceQuota, simActiveRuns, simLedger });
@@ -178,7 +313,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/config" && req.method === "GET") {
-      sendJson(res, 200, readConfig());
+      sendJson(res, 200, displayConfig());
       return;
     }
 
@@ -199,7 +334,7 @@ const server = http.createServer(async (req, res) => {
       const next = saveConfig(body);
       const snap = await collectSnapshot({ forceQuota: false, simActiveRuns, simLedger });
       broadcastSnapshot(snap);
-      sendJson(res, 200, next);
+      sendJson(res, 200, displayConfig(next));
       return;
     }
 
@@ -305,6 +440,35 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === "/api/intervene" && req.method === "POST") {
       const body = await readBody(req) as Record<string, unknown> | null;
+      // Resume the saved plan, never a replacement prompt or a client-selected worker.
+      if (body && typeof body === "object" && ["skipReviewer", "downgradeReviewer", "handoffCliId"].some(key => key in body)) {
+        const taskId = safeId(body.taskId);
+        const thread = taskId && conversationTarget(taskId);
+        const turn = taskId && readInterventions(taskId).at(-1);
+        const allowed = turn && turn.pending?.actions;
+        const action = body.skipReviewer === true ? { skipReviewer: true } :
+          body.downgradeReviewer === true ? { downgradeReviewer: true } :
+          typeof body.handoffCliId === "string" && body.handoffCliId ? { handoffCliId: body.handoffCliId } : null;
+        if (body.override !== undefined || !taskId || !thread || thread.entry.id !== taskId || !turn || !allowed || !action ||
+          thread.turns.at(-1)?.id !== turn.id || turn.id !== body.interventionId || turn.status !== "blocked" ||
+          [body.skipReviewer, body.downgradeReviewer, body.handoffCliId].filter(Boolean).length !== 1 ||
+          (action.skipReviewer && !allowed.skipReviewer) || (action.downgradeReviewer && !allowed.downgradeReviewer) ||
+          (action.handoffCliId && (turn.handoffCliId || action.handoffCliId !== allowed.handoffCliId ||
+            !readCliConfig().clis[action.handoffCliId]?.linked))) {
+          sendJson(res, 409, { ok: false, error: "此操作已失效，请刷新对话" });
+          return;
+        }
+        const record: InterventionRecord = { ...turn, pending: undefined, error: undefined, status: "running" };
+        const result = enqueueTurn({ taskId, taskType: thread.entry.detailSource?.type ?? "event",
+          cwd: thread.entry.cwd, summary: thread.entry.summary, action, pending: turn.pending, record,
+          changed: () => void pushLatest(false) });
+        if (body.respondAsync === true) sendJson(res, 202, { ok: true, interventionId: record.id });
+        else {
+          const answer = await result;
+          sendJson(res, answer.ok ? 200 : "blocked" in answer ? 409 : 500, { ...answer, interventionId: record.id });
+        }
+        return;
+      }
       const rawTarget = body?.target === undefined ? "gemini" : body.target;
       const validAttachments = (body?.attachments ?? []) as AttachmentRef[];
       if (!Array.isArray(validAttachments) || validAttachments.length > 10 || validAttachments.some(file => {
@@ -325,6 +489,16 @@ const server = http.createServer(async (req, res) => {
         (body.taskSummary !== undefined && typeof body.taskSummary !== "string") ||
         (body.interventionId !== undefined && !safeId(body.interventionId))) {
         sendJson(res, 400, { ok: false, error: "请提供有效任务和消息" });
+        return;
+      }
+      let override: InterventionRecord["override"];
+      try {
+        if (body.override !== undefined && rawTarget !== "gemini" && rawTarget !== "codex") {
+          throw new Error("请检查本轮的执行 CLI、模型和推理强度");
+        }
+        override = await validateTurnOverride(body.override);
+      } catch (error) {
+        sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : "所选 CLI 未连接或不可用" });
         return;
       }
       const starting = body.newChat === true;
@@ -381,14 +555,15 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const previous = body.interventionId ? readInterventions(taskId).find((item) => item.id === body.interventionId) : undefined;
-      if (body.interventionId && (!previous || previous.text !== text || previous.target !== target ||
+      if (body.interventionId && (!previous || previous.pending || previous.handoffCliId || previous.downgraded || previous.text !== text || previous.target !== target ||
           !["blocked", "failed"].includes(previous.status || ""))) {
         sendJson(res, 409, { ok: false, error: "这条消息不能重复提交" });
         return;
       }
       const record: InterventionRecord = {
-        id: previous?.id || randomUUID(), ts: previous?.ts || new Date().toISOString(), target, text,
+        id: previous?.id || randomUUID(), ts: previous?.ts || new Date().toISOString(), target, text, override,
         ...(validAttachments.length ? { attachments: validAttachments } : {}),
+        readOnly: previous?.readOnly || body.write === false,
         status: target === "note" ? "completed" : "running", resultTs: new Date().toISOString()
       };
       if (target === "note") {
@@ -400,18 +575,16 @@ const server = http.createServer(async (req, res) => {
       const result = enqueueTurn({
         taskId, taskType: String(body.taskType), cwd: body.cwd as string | undefined, record,
         summary: (body.taskSummary as string | undefined)?.trim() || conversation.title,
-        initial: starting ? { cwd: String(body.cwd), model: readConfig().gemini.model } : undefined,
-        workerId: (body.workerId as string | undefined) ?? thread?.entry.runningCodexIds?.[0],
+        initial: starting ? { cwd: String(body.cwd), model: displayConfig().resolvedRoles.coordinator.model || "" } : undefined,
+        workerId: (body.workerId as string | undefined) ?? thread?.codexId,
         changed: () => void pushLatest(false)
       });
       if (body.respondAsync === true) {
-        // The durable entry is already available. Don't wait for a quota refresh
-        // before letting the composer switch from creation to follow-up messages.
-        sendJson(res, 202, { ok: true, interventionId: record.id,
-          entry: starting ? conversationTarget(taskId)?.entry : undefined });
+        const created = starting && readChat(taskId);
+        sendJson(res, 202, { ok: true, interventionId: record.id, entry: created ? chatLedgerEntry(created) : undefined });
       } else {
         const answer = await result;
-        sendJson(res, answer.ok ? 200 : 500, { ...answer, interventionId: record.id });
+        sendJson(res, answer.ok ? 200 : "blocked" in answer ? 409 : 500, { ...answer, interventionId: record.id });
       }
       return;
     }
@@ -422,10 +595,10 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 400, { ok: false, error: "无效任务标识" });
         return;
       }
-      const body = await readBody(req) as { executionId?: string };
-      const result = await cancelCodexTask(id, body?.executionId);
+      const body = await readBody(req) as {runToken?: string; executionId?: string} | null;
+      const result = await cancelCodexTask(id, body?.runToken, body?.executionId);
       void pushLatest(false);
-      sendJson(res, result.ok ? 200 : 500, result);
+      sendJson(res, result.ok ? 200 : result.conflict ? 409 : 500, result);
       return;
     }
 
@@ -469,61 +642,44 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (pathname === "/api/dispatch/codex" && req.method === "POST") {
-      const body = (await readBody(req)) as {
-        cwd?: string;
-        domain?: string;
-        summary?: string;
-        prompt?: string;
-        write?: boolean;
-        priority?: "normal" | "high";
-      };
-      if (!body.summary?.trim() || !body.prompt?.trim()) {
+    // Structured orders skip orchestration but share the same permissions,
+    // quota checks, intervention log and confirmation flow as chat turns.
+    if (req.method === "POST" && (pathname === "/api/dispatch/codex" || pathname === "/api/consult/claude")) {
+      const body = await readBody(req) as Record<string, unknown> | null;
+      if (typeof body?.summary !== "string" || !body.summary.trim() ||
+          typeof body.prompt !== "string" || !body.prompt.trim() ||
+          (body.cwd !== undefined && typeof body.cwd !== "string")) {
         sendJson(res, 400, { ok: false, error: "缺少必填的 summary 或 prompt" });
         return;
       }
-      if (body.priority !== undefined && !["normal", "high"].includes(body.priority)) {
-        sendJson(res, 400, { ok: false, error: "无效优先级" });
-        return;
+      const target = pathname.endsWith("codex") ? "codex" : "claude";
+      if (body.priority !== undefined && body.priority !== "normal" && body.priority !== "high") {
+        throw new RequestError("无效的任务优先级", 400);
       }
-      const priority = body.priority ?? "normal";
-      const folder = operationFolder(body.cwd, false);
-      if (!folder.ok) return sendJson(res, 400, folder);
-      const result = await dispatchQueue.submit(priority, () => dispatchCodexTask({
-        cwd: folder.cwd, priority,
-        domain: body.domain,
-        summary: body.summary!.trim(),
-        prompt: body.prompt!.trim(),
-        write: Boolean(body.write)
-      }));
-      void pushLatest(false);
-      sendJson(res, result.ok ? 200 : 500, result);
-      return;
-    }
-
-    if (pathname === "/api/consult/claude" && req.method === "POST") {
-      const body = (await readBody(req)) as {
-        cwd?: string;
-        reason?: string;
-        summary?: string;
-        prompt?: string;
-        heavy?: boolean;
-      };
-      if (!body.summary?.trim() || !body.prompt?.trim()) {
-        sendJson(res, 400, { ok: false, error: "缺少必填的 summary 或 prompt" });
-        return;
+      const folder = body.cwd?.trim() ?? "";
+      if (target === "codex" && !folder) throw new RequestError("请填写完整的文件夹路径", 400);
+      let cwd: string;
+      try { cwd = folder ? projectFolder(folder, "") : consultationFolder(); }
+      catch (error) {
+        throw new RequestError(error instanceof Error && !("code" in error) ? error.message : "添加项目失败", 400);
       }
-      const folder = operationFolder(body.cwd, true);
-      if (!folder.ok) return sendJson(res, 400, folder);
-      const result = await startClaudeConsult({
-        cwd: folder.cwd,
-        reason: body.reason || "aesthetic",
-        summary: body.summary.trim(),
-        prompt: body.prompt.trim(),
-        heavy: Boolean(body.heavy)
-      });
-      void pushLatest(false);
-      sendJson(res, result.ok ? 200 : 500, result);
+      const roles = displayConfig().resolvedRoles;
+      const slot = target === "codex" ? roles.executor : roles.reviewer;
+      const taskId = "chat-" + randomUUID();
+      const record: InterventionRecord = { id: randomUUID(), ts: new Date().toISOString(), target,
+        text: body.prompt.trim(), readOnly: target === "claude" || body.write !== true, status: "running" };
+      const result = enqueueTurn({ taskId, taskType: "event", cwd, record, summary: body.summary.trim(),
+        initial: { cwd, model: slot.model || slot.cliId },
+        manual: { heavy: body.heavy === true, priority: target === "codex" ? body.priority ?? "normal" : undefined,
+          reason: typeof body.reason === "string" ? body.reason : undefined,
+          domain: typeof body.domain === "string" ? body.domain : undefined },
+        changed: () => void pushLatest(false) });
+      const ids = { taskId, interventionId: record.id };
+      if (body.respondAsync === true) sendJson(res, 202, { ok: true, ...ids });
+      else {
+        const answer = await result;
+        sendJson(res, answer.ok ? 200 : "blocked" in answer ? 409 : 500, { ...answer, ...ids });
+      }
       return;
     }
 
@@ -543,7 +699,7 @@ const server = http.createServer(async (req, res) => {
 
     serveStatic(pathname, res);
   } catch (err) {
-    sendJson(res, err instanceof BodyError ? err.status : 500, { error: err instanceof Error ? err.message : String(err) });
+    sendJson(res, err instanceof ScheduleError || err instanceof RequestError ? err.status : 500, { error: err instanceof Error ? err.message : String(err) });
   }
 });
 
@@ -732,8 +888,8 @@ function scheduleBroadcast() {
 
 for (const dir of [TRI_BODY_DIR, CODEX_JOBS_DIR, INTERVENTIONS_DIR]) {
   try {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.watch(dir, { recursive: dir === CODEX_JOBS_DIR }, () => scheduleBroadcast()).on("error", () => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.watch(dir, { recursive: false }, () => scheduleBroadcast()).on("error", () => {
       // Periodic reconciliation remains available if the OS exhausts watchers.
     });
   } catch {
@@ -754,6 +910,11 @@ setAutoTitleListener(() => {
 
 server.listen(PORT, HOST, () => {
   recoverInterruptedChats();
+  scheduler = new Scheduler();
+  setInterval(() => {
+    try { scheduler.tick(); }
+    catch { console.error("Unable to update schedules"); }
+  }, 1000).unref();
   recoverDeliveries(() => void pushLatest(false));
   console.log(`Studio server listening on http://${HOST}:${PORT}`);
   // Warm initial snapshot so any untitled recent tasks get auto-summarized right away.

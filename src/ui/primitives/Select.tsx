@@ -30,8 +30,17 @@ export function Select({ id, label, value, options, onChange, disabled }: Select
       const node = event.target as Node;
       if (!trigger.current?.contains(node) && !list.current?.contains(node)) setCursor(null);
     };
+    // A click can scroll the trigger into view before opening the list. Its
+    // pending scroll event must not immediately dismiss the newly opened menu.
+    const origins = new Map<Element, [number, number]>();
+    for (let parent = trigger.current?.parentElement; parent; parent = parent.parentElement) {
+      origins.set(parent, [parent.scrollLeft, parent.scrollTop]);
+    }
     const closeOnScroll = (event: Event) => {
-      if (event.target instanceof Element && event.target.contains(trigger.current)) setCursor(null);
+      const el = event.target;
+      if (!(el instanceof Element)) return;
+      const pos = origins.get(el);
+      if (pos && (pos[0] !== el.scrollLeft || pos[1] !== el.scrollTop)) setCursor(null);
     };
     document.addEventListener('scroll', closeOnScroll, true);
     document.addEventListener('pointerdown', closeOutside, true);

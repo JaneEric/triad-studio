@@ -1,14 +1,16 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../i18n";
-import type { AttachmentRef } from "../types";
-import { Icon, AgentLogo } from "../ui";
+import type { AttachmentRef, TurnOverride } from "../types";
+import { Icon } from "../ui";
 import { Attachment, fileTime } from "../ui/domain/Attachment";
 import { ActionMenu } from "../ui/primitives/ActionMenu";
 import { useAttachments } from "./useAttachments";
+import { ComposerModelPicker, type ComposerModelContext } from "./ComposerModelPicker";
 import { useVoiceInput } from "./useVoiceInput";
 
 interface Props {
+  modelContext: ComposerModelContext;
   pane: RefObject<HTMLElement | null>;
   autoFocus?: boolean;
   disabled: boolean;
@@ -16,10 +18,11 @@ interface Props {
   stopping: boolean;
   onStop: () => void;
   canStop: boolean;
-  onSend: (text: string, attachments: AttachmentRef[]) => Promise<boolean>;
+  onSend: (text: string, attachments: AttachmentRef[], override?: TurnOverride) => Promise<boolean>;
 }
 
-export function MultimodalComposer({ pane, autoFocus, disabled, busy, stopping, onStop, canStop, onSend }: Props) {
+export function MultimodalComposer({ modelContext, pane, autoFocus, disabled, busy, stopping, onStop, canStop, onSend }: Props) {
+  const [override, setOverride] = useState<TurnOverride>();
   const [draft, setDraft] = useState("");
   const files = useAttachments();
   const [includeAudio, setIncludeAudio] = useState(false);
@@ -99,8 +102,9 @@ export function MultimodalComposer({ pane, autoFocus, disabled, busy, stopping, 
 
   async function send() {
     if (!sendable) return;
-    const sent = await onSend(draft.trim(), files.items.flatMap(item => item.saved ?? []));
+    const sent = await onSend(draft.trim(), files.items.flatMap(item => item.saved ?? []), override);
     if (sent) {
+      setOverride(undefined);
       setDraft("");
       files.reset();
     }
@@ -109,7 +113,7 @@ export function MultimodalComposer({ pane, autoFocus, disabled, busy, stopping, 
 
   return <>
     {dragging && pane.current && createPortal(<div role="status" className="sp-drop-zone">{t("松开以添加")}</div>, pane.current)}
-    <form className="sp-intervention-bar" aria-label={t("发送给 Gemini")} aria-busy={busy}
+    <form className="sp-intervention-bar" aria-label={t("发送给统筹")} aria-busy={busy}
       onSubmit={event => { event.preventDefault(); void send(); }}>
       <input ref={picker} type="file" multiple hidden onChange={e => {
         add(Array.from(e.target.files ?? []));
@@ -122,8 +126,8 @@ export function MultimodalComposer({ pane, autoFocus, disabled, busy, stopping, 
       {files.notice && <p role="status" className="sp-inline-error">{files.notice}</p>}
       <div className="sp-draft">
         <textarea autoFocus={autoFocus} ref={textarea} value={value} readOnly={recording || busy} disabled={disabled} rows={1}
-          data-interim={!!interim} aria-label={t("告诉 Gemini")}
-          placeholder={canStop ? t("随时告诉 Gemini 修正当前任务…") : t("告诉 Gemini…")}
+          data-interim={!!interim} aria-label={t("告诉统筹")}
+          placeholder={canStop ? t("随时告诉统筹修正当前任务…") : t("告诉统筹…")}
           onChange={event => setDraft(event.target.value)}
           onScroll={event => { if (overlay.current) overlay.current.scrollTop = event.currentTarget.scrollTop; }}
           onKeyDown={event => {
@@ -147,7 +151,7 @@ export function MultimodalComposer({ pane, autoFocus, disabled, busy, stopping, 
             { icon: "image", label: t("图片"), run: () => choose("image/*") },
             { icon: "audio", label: t("音频"), run: () => choose("audio/*") },
             { icon: "mic", label: t("附带原音频"), checked: includeAudio, run: () => setIncludeAudio(!includeAudio) }]} />
-          <span className="sp-composer-model"><AgentLogo agent="gemini" size="sm" />Gemini</span>
+          <ComposerModelPicker {...modelContext} disabled={disabled || busy} override={override} onChange={setOverride} />
         </>}
         {recording && <button type="button" className="sp-icon-btn sp-voice-cancel" onClick={voice.cancel}
           aria-label={t("取消录音")} data-tip={t("取消录音") + " · Esc"}><Icon name="close" /></button>}

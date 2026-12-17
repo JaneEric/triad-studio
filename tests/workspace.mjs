@@ -1,10 +1,11 @@
 import { chromium } from "playwright";
-import { createServer } from "vite";
+import { preview } from "vite";
 
 export async function workspace() {
-  const server = await createServer({ configFile: false, logLevel: "error", esbuild: { jsx: "automatic" },
-    server: { host: "127.0.0.1", port: 0, hmr: false } });
-  await server.listen();
+  // Exercise the shipped bundle. Parallel Vite dev servers can invalidate
+  // each other's optimized dependencies on a fresh checkout.
+  const server = await preview({ configFile: false, logLevel: "error",
+    preview: { host: "127.0.0.1", port: 0 } });
   const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, timezoneId: "Asia/Shanghai",
     permissions: ["clipboard-read", "clipboard-write", "microphone"] });
@@ -55,11 +56,11 @@ export async function workspace() {
     }
     if (path.endsWith("/cancel")) { task.status = "cancelled"; snapshot.activeRuns = []; }
     return route.fulfill({ json: path.startsWith("/api/stream/") ? { ok: true, blocks }
+      : path === "/api/schedules" ? { schedules: [] }
       : path === "/api/snapshot" || path === "/api/quota/refresh" ? snapshot : { ok: true } });
   });
   const load = async () => {
     await page.goto(server.resolvedUrls.local[0]);
-    // The first visit also compiles Vite modules on a cold CI runner.
     await page.waitForSelector(".cs-stream", { timeout: process.env.CI ? 20000 : 5000 });
   };
   const close = async () => { await browser.close(); await server.close(); };

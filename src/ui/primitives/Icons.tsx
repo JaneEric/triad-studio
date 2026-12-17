@@ -1,7 +1,7 @@
 import type { SVGProps } from 'react';
 import './primitives.css';
 
-export const iconNames = ['folder', 'more', 'diff', 'mic', 'image', 'audio', 'stop', 'panelLeft', 'plus', 'close', 'arrowUp', 'arrowRight', 'arrowLeft', 'chevronDown', 'check', 'search', 'command', 'lock', 'copy', 'file', 'grid', 'sliders', 'sun', 'moon', 'pause', 'play', 'spark', 'layers', 'terminal', 'clock', 'refresh', 'warning'] as const;
+export const iconNames = ['folder', 'more', 'diff', 'mic', 'image', 'audio', 'stop', 'panelLeft', 'plus', 'close', 'arrowUp', 'arrowRight', 'arrowLeft', 'chevronDown', 'check', 'search', 'command', 'lock', 'copy', 'file', 'grid', 'sliders', 'sun', 'moon', 'pause', 'play', 'spark', 'layers', 'terminal', 'clock', 'refresh', 'warning', 'grip', 'swap', 'drop'] as const;
 export type IconName = typeof iconNames[number];
 // Inline, control and identity icons.
 export type IconSize = 'sm' | 'md' | 'lg';
@@ -9,6 +9,9 @@ export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'width' | 'heig
 
 const paths: Record<IconName, React.ReactNode> = {
   folder: <path d="M3 7V5a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 2h18" />,
+  grip: <path strokeWidth="3.6" d="M8 5h.01M16 5h.01M8 12h.01M16 12h.01M8 19h.01M16 19h.01" />,
+  swap: <path d="M3 8h17l-4-4m5 12H4l4 4" />,
+  drop: <path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />,
   more: <g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></g>,
   diff: <path d="M3 6h8M7 2v8m6 8h8M4 20 20 4" />,
   mic: <><rect x="9" y="2" width="6" height="13" rx="3" /><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-3 0h6" /></>,

@@ -39,8 +39,7 @@ function CopyCodeButton({ text }: { text: string }) {
 
 function inlineNodes(text: string, live: boolean, fresh: boolean): React.ReactNode[] {
   const tokens: React.ReactNode[] = [];
-  // Matches `code`, **bold**, [label](url), or plain text
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g;
+  const re = /`[^`\n]+`|\*\*[^*]+\*\*|\[[^\]\n]+\]\((?:<[^>\n]+>|[^)\n]+)\)|\n/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let k = 0;
@@ -51,18 +50,20 @@ function inlineNodes(text: string, live: boolean, fresh: boolean): React.ReactNo
       tokens.push(plain(text.slice(last, match.index)));
     }
     const seg = match[0];
-    if (seg.startsWith("`")) {
+    if (seg === "\n") {
+      tokens.push(<br key={k++} />);
+    } else if (seg.startsWith("`")) {
       tokens.push(
         <code key={k++} className="md-inline-code">
           {seg.slice(1, -1)}
         </code>
       );
     } else if (seg.startsWith("**")) {
-      tokens.push(<strong key={k++}>{seg.slice(2, -2)}</strong>);
+      tokens.push(<strong key={k++}>{inlineNodes(seg.slice(2, -2), live, fresh)}</strong>);
     } else if (seg.startsWith("[")) {
-      const lm = seg.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      const lm = seg.match(/^\[([^\]]+)\]\((.+)\)$/);
       if (lm) {
-        const href = lm[2];
+        const href = lm[2].replace(/^<(.+)>$/, "$1");
         const isSafe = /^https?:\/\//i.test(href);
         tokens.push(
           isSafe ? (
@@ -88,7 +89,27 @@ function inlineNodes(text: string, live: boolean, fresh: boolean): React.ReactNo
   return tokens;
 }
 
-/** Clean Markdown renderer for Claude and Codex rich responses (zero raw markdown syntax). */
+function tableStart(lines: string[], i: number) {
+  const separator = lines[i + 1]?.trim();
+  return lines[i].includes("|") && separator?.includes("|") &&
+    /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/.test(separator);
+}
+
+function parseRow(row: string): string[] {
+  const cells = [""];
+  // A pipe inside inline code or escaped by the author is part of the cell.
+  for (const [token] of row.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").matchAll(/`[^`]*`|\\\||\||[^`\\|]+|./gu)) {
+    if (token === "|") cells.push("");
+    else cells[cells.length - 1] += token === "\\|" ? "|" : token;
+  }
+  return cells.map(cell => cell.trim());
+}
+
+const fenceStart = /^(`{3,}|~{3,})(.*)$/;
+const rule = /^(-{3,}|\*{3,}|_{3,})$/;
+const ordered = /^(\d{1,9})[.)]\s+/;
+
+/** Shared by live and saved replies from every role. */
 export function RichMarkdown({ markdown, live = false, fresh = false }: RichMarkdownProps) {
   const source = markdown.replace(/\r\n/g, "\n");
   const [revision, setRevision] = useState(() => ({ source, start: fresh ? 0 : Infinity }));
@@ -117,11 +138,13 @@ export function RichMarkdown({ markdown, live = false, fresh = false }: RichMark
     }
 
     // Fenced code block
-    if (trimmed.startsWith("```")) {
-      const lang = trimmed.slice(3).trim() || "text";
+    const fence = trimmed.match(fenceStart);
+    if (fence) {
+      const lang = fence[2].trim() || "text";
+      const end = new RegExp("^" + fence[1][0] + "{" + fence[1].length + ",}$");
       i++;
       const codeLines: string[] = [];
-      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+      while (i < lines.length && !end.test(lines[i].trim())) {
         codeLines.push(lines[i]);
         i++;
       }
@@ -142,7 +165,7 @@ export function RichMarkdown({ markdown, live = false, fresh = false }: RichMark
     }
 
     // Horizontal rule
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+    if (rule.test(trimmed)) {
       elements.push(<hr key={key++} className="md-hr" />);
       i++;
       continue;
@@ -170,21 +193,14 @@ export function RichMarkdown({ markdown, live = false, fresh = false }: RichMark
       }
       elements.push(
         <blockquote key={key++} className="md-quote">
-          {renderInline(qLines.join(" "))}
+          {renderInline(qLines.join("\n"))}
         </blockquote>
       );
       continue;
     }
 
     // Markdown Table
-    if (trimmed.includes("|") && i + 1 < lines.length && /^\|?[\s:-]+\|/.test(lines[i + 1].trim())) {
-      const parseRow = (row: string) =>
-        row
-          .trim()
-          .replace(/^\|/, "")
-          .replace(/\|$/, "")
-          .split("|")
-          .map((c) => c.trim());
+    if (tableStart(lines, i)) {
       const headers = parseRow(trimmed);
       i += 2;
       const rows: string[][] = [];
@@ -235,14 +251,15 @@ export function RichMarkdown({ markdown, live = false, fresh = false }: RichMark
     }
 
     // Ordered list
-    if (/^\d+\.\s+/.test(trimmed)) {
+    const firstItem = trimmed.match(ordered);
+    if (firstItem) {
       const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
+      while (i < lines.length && ordered.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(ordered, ""));
         i++;
       }
       elements.push(
-        <ol key={key++} className="md-ol">
+        <ol key={key++} className="md-ol" start={Number(firstItem[1])}>
           {items.map((item, idx) => (
             <li key={idx}>{renderInline(item)}</li>
           ))}
@@ -258,17 +275,19 @@ export function RichMarkdown({ markdown, live = false, fresh = false }: RichMark
       i < lines.length &&
       lines[i].trim() &&
       !lines[i].trim().startsWith("#") &&
-      !lines[i].trim().startsWith("```") &&
+      !fenceStart.test(lines[i].trim()) &&
+      !rule.test(lines[i].trim()) &&
+      !tableStart(lines, i) &&
       !lines[i].trim().startsWith(">") &&
       !/^[-*+]\s+/.test(lines[i].trim()) &&
-      !/^\d+\.\s+/.test(lines[i].trim())
+      !ordered.test(lines[i].trim())
     ) {
       pLines.push(lines[i].trim());
       i++;
     }
     elements.push(
       <p key={key++} className="md-p">
-        {renderInline(pLines.join(" "))}
+        {renderInline(pLines.join("\n"))}
       </p>
     );
   }

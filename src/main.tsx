@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "./ui";
 import "./studio.css";
+import "./preferences.css";
 import "./ui/motion/workspace.css";
 import App from "./App";
 

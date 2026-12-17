@@ -10,7 +10,7 @@
 
 ## 获准公开后
 
-1. 用 GitHub 创建空仓库，建议名为 triad-studio。仓库简介可用「A local workspace for Gemini, Claude and Codex.」主题可用 ai-agents、developer-tools、macos、typescript、react。确认目标所有者和可见性，再添加 origin 并推送 main。不要使用强制推送。
+1. 用 GitHub 创建空仓库，建议名为 triad-studio。仓库简介可用「A local workspace for AI CLIs, role assignment and scheduled tasks.」主题可用 ai-agents、developer-tools、macos、windows、typescript、react。确认目标所有者和可见性，再添加 origin 并推送 main。不要使用强制推送。
 2. 启用漏洞私密报告和依赖安全提醒。运行 Verify，确认检查通过后再为 main 设置分支保护。通过 GitHub 网页创建对应版本的 tag 和 Release 草稿。写明所需 CLI、费用边界和已知限制，附件使用同一提交生成的 ZIP 与 SHA-256。
 3. 在 Settings → Pages 选择 GitHub Actions。审核 github-pages 环境权限。在 Actions 手动运行 Publish static site，选择 main。仅发布 site-dist，包含公开源码下载。不要部署工作台服务器或 dist。
 4. 发布后验证项目子路径下的首页、文档深链接、下载校验值与 GitHub 入口。本地构建链接到 [Triad Studio 仓库](https://github.com/JaneEric/triad-studio)，GitHub Actions 构建会自动链接到当前仓库。回滚可恢复上一个已核验的提交内容并手动重跑工作流。

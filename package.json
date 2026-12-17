@@ -1,6 +1,6 @@
 {
   "name": "triad-studio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,11 +10,12 @@
     "typecheck": "npm run check:ui && tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "start": "node dist-server/index.js",
     "check:ui": "node scripts/check-ui.mjs",
-    "test": "tsc -p tsconfig.server.json && node --test tests/*.test.mjs",
-    "doctor": "node scripts/doctor.mjs",
+    "test": "npm run build && node --test --test-concurrency=3 tests/*.test.mjs",
+    "doctor": "tsc -p tsconfig.server.json && node scripts/doctor.mjs",
     "build:site": "node scripts/site.mjs",
     "site": "node scripts/site.mjs --serve",
-    "release:check": "node scripts/release-check.mjs"
+    "release:check": "node scripts/release-check.mjs",
+    "studio": "node scripts/start.mjs"
   },
   "dependencies": {
     "@floating-ui/dom": "^1.8.0",
@@ -38,5 +39,5 @@
   "engines": {
     "node": ">=24"
   },
-  "description": "A local workspace for Gemini, Claude and Codex"
+  "description": "A local workspace for AI CLIs, project conversations and scheduled tasks"
 }

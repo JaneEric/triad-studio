@@ -1,7 +1,8 @@
+import { cliLogo, cliNames, resolveRoleBindings, roleFor } from "../../server/routing";
 import { t } from "../i18n";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ActiveRun, LedgerEntry, StudioConfig } from "../types";
-import { AGENT_BRAND, AgentLogo, type Agent } from "../ui";
+import { AgentLogo, type Agent } from "../ui";
 import { formatElapsed } from "../utils/format";
 
 const agents = ["claude", "gemini", "codex"] as const;
@@ -39,6 +40,8 @@ interface Props {
 }
 
 export function ModelStatusCard({ config, ledger, runs, selected, selectedTaskId, onSelect, onSelectRun }: Props) {
+  const roles = config.resolvedRoles ?? resolveRoleBindings(config);
+  const label = (agent: Agent) => cliNames[roles[roleFor[agent]].cliId];
   const [now, setNow] = useState(Date.now);
   const busy = runs.length > 0;
   useEffect(() => {
@@ -68,24 +71,30 @@ export function ModelStatusCard({ config, ledger, runs, selected, selectedTaskId
       {busy && <RunTracks runs={runs} />}
       {agents.map(agent => {
         const run = runs.find(item => item.agent === agent || item.to === agent);
-        const state = run ? "running" : runs.some(item => item.from === agent) ? "thinking"
+        const role = roleFor[agent];
+        const disabled = role === "reviewer" && !roles.reviewer.enabled;
+        const cliId = run?.cliId || roles[role].cliId;
+        const name = cliNames[cliId];
+        const state = disabled ? "idle" : run ? "running" : runs.some(item => item.from === agent) ? "thinking"
           : finished.has(agent) ? "done" : "idle";
-        const model = run?.model || config[agent]?.model || AGENT_BRAND[agent].name;
-        return <button type="button" key={agent} className="sp-model-node" data-state={state}
-          aria-label={t("筛选 {name} 任务", { name: AGENT_BRAND[agent].name })} aria-pressed={selected === agent}
-          data-tip={model + " · " + t(state === "running" ? "运行中" : state === "done" ? "已完成" : state === "thinking" ? "思考" : "待命")}
+        const model = run?.model || roles[role].model || name;
+        const roleName = t(role === "coordinator" ? "统筹" : role === "reviewer" ? "顾问" : "执行");
+        const shared = agents.some(other => other !== agent && label(other) === name);
+        return <button type="button" key={agent} className="sp-model-node" data-state={state} data-role={role} data-cli-id={cliId} data-muted={disabled || undefined}
+          aria-label={t("筛选 {name} 任务", { name: shared ? roleName + " · " + name : name })} aria-pressed={selected === agent}
+          data-tip={roleName + " · " + (disabled ? t("已关闭") : model) + " · " + t(state === "running" ? "运行中" : state === "done" ? "已完成" : state === "thinking" ? "思考" : "待命")}
           onClick={() => onSelect(selected === agent ? "all" : agent)}>
-          <span className="sp-node-mark"><AgentLogo agent={agent} size="lg" monochrome={state === "idle" && selected !== agent} /></span>
-          <span>{AGENT_BRAND[agent].name}</span>
+          <span className="sp-node-mark"><AgentLogo agent={cliLogo(cliId)} size="lg" monochrome={state === "idle" && selected !== agent} /></span>
+          <span>{name}</span>
         </button>;
       })}
     </div>
     {busy ? <ul className="sp-run-list" aria-label={t("运行中任务")}>{runs.map(run => (
       <li key={run.id}><button type="button" aria-current={selectedTaskId === (run.conversationId ?? run.id) || undefined}
         className="sp-run-row" onClick={() => onSelectRun(run.id)} data-tip={run.summary}
-        style={{ "--agent-accent": "var(--hue-beam)" } as CSSProperties}>
+        style={{ "--agent-accent": "var(--triad-beam)" } as CSSProperties}>
         <span className="sp-run-dot" />
-        <span className="sp-run-description"><strong>{run.summary}</strong><small>{run.from !== run.to && AGENT_BRAND[run.from].name + " → "}{AGENT_BRAND[run.agent].name} · {t("运行中")}</small></span>
+        <span className="sp-run-description"><strong>{run.summary}</strong><small>{run.from !== run.to && label(run.from) + " → "}{run.cliId ? cliNames[run.cliId] : label(run.agent)} · {t("运行中")}</small></span>
         <span className="sp-run-time">{formatElapsed(run.startedAt, now)}</span>
       </button></li>
     ))}</ul> : <p className="sp-run-empty"><span className="sp-idle-dot" />{t("当前无运行中任务")}</p>}

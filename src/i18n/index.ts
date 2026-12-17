@@ -40,6 +40,9 @@ export function t(key: Message, params: Record<string, string | number> = {}): s
     if (key === '已附带 {n} 个附件') return 'Attached 1 file';
     if (key === '{n} 个命令') return '1 command';
     if (key === '修改 {n} 个文件') return 'Changed 1 file';
+    if (key === '已运行 {n} 条命令') return 'Ran 1 command';
+    if (key === '{n} 次工具调用') return '1 tool call';
+    if (key === '{n} 条思考') return '1 thought';
   }
   return text.replace(/\{(\w+)\}/g, (token, name) => String(params[name] ?? token));
 }

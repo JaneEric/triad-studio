@@ -12,8 +12,7 @@ import './domain.css';
 export interface TaskSpec { goal: string; targetFiles: string[]; allowed: string; forbidden: string; constraints: string; verifyCommand: string; workingDirectory: string; domain: string; write: boolean; priority: 'normal' | 'high' }
 export const emptyTaskSpec: TaskSpec = { goal: '', targetFiles: [], allowed: '', forbidden: '', constraints: '', verifyCommand: '', workingDirectory: '', domain: '', write: true, priority: 'normal' };
 export function getMissingTaskFields(spec: TaskSpec): string[] {
-  return [!spec.goal.trim() && t("目标"), !spec.targetFiles.some(file => file.trim()) && t("目标文件"),
-    !spec.verifyCommand.trim() && t("验收命令"), !spec.workingDirectory.trim() && t("工作目录")].filter((field): field is string => Boolean(field));
+  return [!spec.goal.trim() && t("目标"), !spec.targetFiles.some(file => file.trim()) && t("目标文件"), !spec.verifyCommand.trim() && t("验收命令"), !spec.workingDirectory.trim() && t("工作目录")].filter((field): field is string => Boolean(field));
 }
 export interface TargetFilesFieldProps { value: readonly string[]; onChange: (files: string[]) => void; disabled?: boolean }
 export function TargetFilesField({ value, onChange, disabled = false }: TargetFilesFieldProps) {
@@ -58,10 +57,9 @@ export function TaskSpecComposer({ value, defaultValue, onChange, onSubmit, quot
       <div className="s-form-pair"><Textarea label={t("允许修改")} rows={2} value={spec.allowed} placeholder={t("允许修改的范围")} onChange={event => update('allowed', event.target.value)} /><Textarea label={t("禁止修改")} rows={2} value={spec.forbidden} placeholder={t("必须保留的边界")} onChange={event => update('forbidden', event.target.value)} /></div>
       <Textarea label={t("约束")} value={spec.constraints} placeholder={t("技术、设计或兼容性要求")} onChange={event => update('constraints', event.target.value)} />
       <Input label={t("验收命令")} mono required value={spec.verifyCommand} placeholder="npx tsc --noEmit" onChange={event => update('verifyCommand', event.target.value)} />
-      <Input label={t("工作目录")} required mono value={spec.workingDirectory} placeholder="/path/to/project" onChange={event => update('workingDirectory', event.target.value)} />
+      <Input label={t("工作目录")} mono value={spec.workingDirectory} placeholder="/path/to/project" onChange={event => update('workingDirectory', event.target.value)} />
       <Input label={t("领域")} value={spec.domain} placeholder={t("例如：frontend")} onChange={event => update('domain', event.target.value)} />
       <div className="s-composer-options"><div className="s-field"><span className="s-field-label">{t("优先级")}</span><PillSelect label={t("优先级")} value={spec.priority} onChange={next => update('priority', next)} options={[{ value: 'normal', label: t("常规") }, { value: 'high', label: t("优先") }]} /></div><Toggle disabled={readOnly} label={t("允许写入")} checked={spec.write} onChange={next => update('write', next)} /></div>
-      {spec.priority === 'high' && <span className="s-field-hint">{t("优先启动等待中的任务，不打断正在执行的任务。")}</span>}
     </fieldset>
     <SpecPreview fields={fields} mode={<span className="s-preview-agent"><AgentLogo agent="codex" size="sm" />Codex</span>}>
       <div className="s-inline s-caption"><AgentLogo agent="codex" size="sm" /><span>{t("额度")} {quota === null ? t("尚未读取") : `${quota}%`}</span></div>

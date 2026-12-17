@@ -1,7 +1,8 @@
+import type { ComposerModelContext } from "./ComposerModelPicker";
 import { t, systemText } from "../i18n";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ActiveRun, AttachmentRef, LedgerEntry } from "../types";
-import { ConversationLoading, EmptyState, ConversationStream, Icon, type Agent, type StreamBlock } from "../ui";
+import type { ActiveRun, AttachmentRef, TurnOverride, LedgerEntry } from "../types";
+import { ConversationLoading, EmptyState, ConversationStream, Icon, type Agent, type GuardAction, type StreamBlock } from "../ui";
 import { TaskHeader } from "./TaskHeader";
 import { MultimodalComposer } from "./MultimodalComposer";
 
@@ -16,6 +17,7 @@ interface ParsedStreamResponse {
 
 type Target = "gemini" | "claude";
 interface InterventionRequest {
+  override?: TurnOverride;
   taskId: string;
   taskType: string;
   cwd: string;
@@ -28,6 +30,7 @@ interface InterventionRequest {
   respondAsync: true;
 }
 interface ConversationPaneProps {
+  modelContext: ComposerModelContext;
   entry: LedgerEntry | null;
   activeRun?: ActiveRun;
   refreshKey?: string;
@@ -39,7 +42,7 @@ interface ConversationPaneProps {
   onOpenConsult: () => void;
 }
 
-export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activeRun, refreshKey, onChanged, runs, selectedWorker, onSelectWorker, onNewChat, onOpenConsult }) => {
+export const ConversationPane: React.FC<ConversationPaneProps> = ({ modelContext, entry, activeRun, refreshKey, onChanged, runs, selectedWorker, onSelectWorker, onNewChat, onOpenConsult }) => {
   const [data, setData] = useState<ParsedStreamResponse | null>(null);
   const [loadError, setLoadError] = useState("");
   const [pinnedBottom, setPinnedBottom] = useState(true);
@@ -62,7 +65,6 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
   const running = entry?.status === "running" || activeOnly;
   const workers = entry?.runningCodexIds ?? (running && taskType === "codex-job" && taskId ? [taskId] : []);
   const workerId = selectedWorker && workers.includes(selectedWorker) ? selectedWorker : workers[0];
-  const executionId = runs.find(run => run.id === workerId)?.executionId;
   const canStop = running && !!workerId && !entry?.simulated && (!activeOnly || !!data);
 
   useEffect(() => {
@@ -88,9 +90,9 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
     };
     refreshStream.current = load;
     void load();
-    const timer = window.setInterval(() => void load(), 3000);
+    const timer = window.setInterval(() => void load(), running ? 1000 : 3000);
     return () => { disposed = true; refreshStream.current = null; controller.abort(); window.clearInterval(timer); };
-  }, [taskId, taskType, revision, activeOnly]);
+  }, [taskId, taskType, revision, activeOnly, running]);
 
   useEffect(() => { void refreshStream.current?.(); }, [refreshKey]);
 
@@ -102,6 +104,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
     if (!viewport || !content) return;
 
     let followLatest = true;
+    let lastTop = viewport.scrollTop;
     const syncEdges = () => {
       if (!viewport.clientHeight) return;
       const top = viewport.scrollTop;
@@ -110,22 +113,31 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
       const depth = (distance: number) => distance <= 1 ? "0px" : `${Math.round(Math.min(distance, fade))}px`;
       viewport.style.setProperty("--fade-top", depth(top));
       viewport.style.setProperty("--fade-bottom", depth(bottom));
-      followLatest = bottom <= 2;
+      // A scroll event from the last frame can arrive after the next frame
+      // has grown. Only scrolling up should break automatic following.
+      if (!followLatest || top < lastTop) followLatest = bottom <= 2;
+      lastTop = top;
       setPinnedBottom(followLatest);
     };
 
-    const observer = new ResizeObserver((changes) => {
-      // Resizing the sidebar or composer can reflow the entire conversation.
-      if (followLatest && changes.some(change => change.target === viewport)) {
-        viewport.scrollTop = viewport.scrollHeight;
+    // Follow the changing height throughout an automatic fold. When the user
+    // opens a disclosure, leave its header in place so they can read from it.
+    const inspect = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest('.cs-disclosure-row[aria-expanded="false"], .cs-text-button')) {
+        followLatest = false;
       }
+    };
+    const observer = new ResizeObserver(() => {
+      if (followLatest) viewport.scrollTop = viewport.scrollHeight;
       syncEdges();
     });
     observer.observe(viewport);
     observer.observe(content);
+    viewport.addEventListener("click", inspect, true);
     viewport.addEventListener("scroll", syncEdges, { passive: true });
     return () => {
       observer.disconnect();
+      viewport.removeEventListener("click", inspect, true);
       viewport.removeEventListener("scroll", syncEdges);
     };
   }, [taskId]);
@@ -135,12 +147,13 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
     if (pinnedBottom && viewport) viewport.scrollTop = viewport.scrollHeight;
   }, [data, pendingMessage, pinnedBottom]);
 
+  const runToken = runs.find(run => run.id === workerId)?.runToken;
   const cancelTask = useCallback(async () => {
     if (!canStop || stopping || !workerId) return;
     setStopping(true); setError("");
     try {
       const response = await fetch(`/api/jobs/${encodeURIComponent(workerId)}/cancel`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ executionId })
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runToken })
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(systemText(result.error || "") || t("停止任务失败"));
@@ -148,7 +161,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
       onChanged?.();
     } catch (cause) { setError(cause instanceof Error ? cause.message : t("停止任务失败")); }
     finally { setStopping(false); }
-  }, [canStop, stopping, workerId, executionId, onChanged]);
+  }, [canStop, stopping, workerId, runToken, onChanged]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -158,14 +171,14 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
     return () => window.removeEventListener("keydown", onKey);
   }, [cancelTask, canStop]);
 
-  const send = async (message: string, attachments: AttachmentRef[]) => {
+  const send = async (message: string, attachments: AttachmentRef[], override?: TurnOverride) => {
     if (!task || !taskId || busyRef.current) return false;
     const text = message || t("已附带 {n} 个附件", { n: attachments.length });
     const previous = retryRef.current;
-    const same = previous?.text === text && previous.attachments.length === attachments.length &&
+    const same = previous?.text === text && previous.override === override && previous.attachments.length === attachments.length &&
       attachments.every((file, i) => file.id === previous.attachments[i].id);
     const request: InterventionRequest = same ? previous : {
-      taskId, taskType, respondAsync: true, workerId: workers.length > 1 ? workerId : undefined, cwd: task.cwd, taskSummary: task.summary, target: "gemini", text, attachments
+      taskId, taskType, override, respondAsync: true, workerId: workers.length > 1 ? workerId : undefined, cwd: task.cwd, taskSummary: task.summary, target: "gemini", text, attachments
     };
     busyRef.current = true;
     setBusy(true);
@@ -197,6 +210,29 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
     }
   };
 
+  const continueTurn = async (interventionId: string, action: GuardAction) => {
+    if (!taskId || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError("");
+    setPinnedBottom(true);
+    try {
+      const response = await fetch("/api/intervene", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ taskId, taskType, interventionId, ...action, respondAsync: true })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(systemText(result.error || "") || t("发送消息失败"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("发送消息失败"));
+    } finally {
+      setRevision(v => v + 1);
+      onChanged?.();
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
   if (!task) return <section className="sp-right-pane" aria-label={t("对话")}>
     <EmptyState kind="task" title={t("开始一项新任务")} hint={t("添加本地项目，集中查看任务和进度。")}>
       <button type="button" className="sp-btn-ink" onClick={onNewChat}><Icon name="plus" size="sm" />{t("新对话")}</button>
@@ -214,7 +250,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
     return [
       ...data.blocks,
       pendingMessage,
-      { id: `${pendingMessage.id}-routing`, type: "commentary", agent: "gemini", title: t("Gemini 正在调度"), text: "", live: true, ts: pendingMessage.ts }
+      { id: `${pendingMessage.id}-routing`, type: "commentary", agent: "gemini", title: t("正在调度…"), text: "", live: true, ts: pendingMessage.ts }
     ];
   })() : [];
 
@@ -229,7 +265,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
           <button type="button" className="sp-btn-ghost" onClick={retry}><Icon name="refresh" size="sm" />{t("重试")}</button>
         </EmptyState> : !data || (!renderedBlocks.length && awaitingOutput) ? <ConversationLoading waiting={activeOnly || !!data} />
           : !renderedBlocks.length ? <EmptyState kind="message" title={t("暂无对话记录")} hint={t("可以在下方输入消息，继续这项任务。")} />
-          : <ConversationStream blocks={renderedBlocks} agent={agent} model={data.model || task.model} running={Boolean(running || busy || renderedBlocks.some((block) => "live" in block && block.live))} />}
+          : <ConversationStream busy={busy} onGuardAction={continueTurn} blocks={renderedBlocks} agent={agent} model={data.model || task.model} running={Boolean(running || data.status === "running" || busy || renderedBlocks.some((block) => "live" in block && block.live))} />}
       </div>
     </div>
     <div className="sp-composer-dock">
@@ -243,7 +279,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ entry, activ
             data-tip={label} onClick={() => onSelectWorker(id)}>Codex {i + 1} · {label}</button>;
         })}
       </div>}
-      <MultimodalComposer pane={pane} disabled={activeOnly && !data} busy={busy} canStop={canStop}
+      <MultimodalComposer modelContext={modelContext} pane={pane} disabled={activeOnly && !data} busy={busy} canStop={canStop}
         stopping={stopping} onStop={cancelTask} onSend={send} />
     </div>
   </section>;

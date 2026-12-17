@@ -9,7 +9,7 @@ const read = f => readFileSync(f,'utf8')
 const inGit = existsSync('.git')
 const output = resolve('site-dist')
 const required = ['LICENSE','THIRD_PARTY_NOTICES.md','README.md','README.en.md','package-lock.json',
-  'runtime/scripts/codex-dispatch.mjs','runtime/scripts/claude-advisor.mjs','docs/install.md','docs/usage.md','SECURITY.md']
+  'start.bat','start.sh','scripts/start.mjs','CHANGELOG.md','runtime/scripts/cli-command.mjs','runtime/scripts/codex-dispatch.mjs','runtime/scripts/claude-advisor.mjs','docs/install.md','docs/usage.md','SECURITY.md']
 const files = inGit ? run('git','ls-files','-z').split('\0').filter(Boolean) :
   readdirSync('.',{recursive:true}).filter(f=>! /^(node_modules|dist|dist-server|site-dist|work|releases)\//.test(f)&&!lstatSync(f).isDirectory())
 const blocked = /(^|\/)(work|releases|dist|node_modules|\.codex|\.gemini|\.triad-studio|\.env[^/]*|\.DS_Store)(\/|$)|\.(pem|key|log|jsonl|p12|sqlite|zip)$/i

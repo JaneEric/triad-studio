@@ -62,7 +62,7 @@ scenario('late stops preserve terminal states and commands retain their position
     assert.deepEqual(job(first.jobId),before)
     const log = (await blocks(task)).map(b=>b.command||b.markdown||b.text)
     for (const [a,b] of [['first','second'],['second','third']]) {
-      const command=log.indexOf('echo code '+a)
+      const command=log.indexOf('/bin/zsh -lc "echo code '+a+'" in .')
       assert.ok(command>log.indexOf('code '+a) && command<log.indexOf('code '+b),JSON.stringify(log))
       assert.ok(log.indexOf('DONE code '+a)<log.indexOf('code '+b))
     }

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { cliCommand } from "./cli-command.mjs";
 import { spawn } from "node:child_process";
 
 import { readConfig } from "./tri-body-telemetry.mjs";
@@ -31,7 +32,7 @@ if (args[0] === "exec") {
     if (config.codex?.model && !cleaned.includes("-m") && !cleaned.includes("--model")) {
       injected.push("-m", config.codex.model);
     }
-    if (config.codex?.effort) {
+    if (config.codex?.effort && !rest.some(arg => arg.startsWith("model_reasoning_effort="))) {
       injected.push("-c", `model_reasoning_effort="${config.codex.effort}"`);
     }
     if (fullAccess) {
@@ -59,7 +60,7 @@ if (args[0] === "exec") {
     if (config.codex?.model && !rewritten.includes("-m") && !rewritten.includes("--model")) {
       injected.push("-m", config.codex.model);
     }
-    if (config.codex?.effort) {
+    if (config.codex?.effort && !rest.some(arg => arg.startsWith("model_reasoning_effort="))) {
       injected.push("-c", `model_reasoning_effort="${config.codex.effort}"`);
     }
     if (fullAccess) {
@@ -74,7 +75,7 @@ if (args[0] === "exec") {
   }
 }
 
-const child = spawn(realBin, args, { stdio: "inherit" });
+const child = spawn(...cliCommand(realBin, args), { stdio: "inherit" });
 
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) {
   process.on(sig, () => {
