@@ -34,6 +34,7 @@
     <section class="wrap faq" id="faq">
       <div><div class="overline">02 &nbsp; / &nbsp; FAQ</div><h2>常见问题<span>.</span></h2></div>
       <div>
+        <details><summary>v0.2.0 更新了什么？</summary><p>优先任务会先于排队中的常规任务启动。你可以不选项目直接咨询 Claude，停止后旧指令不会重新启动任务。历史列表也能找到最近 120 条之前的对话。<a href="https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0">查看更新履历和下载文件</a></p></details>
         <details><summary>需要准备哪些账号？</summary><p>Gemini 和 Claude 通过 Antigravity CLI（agy）调用，Codex 通过 Codex CLI 调用。分别登录后，确认账号能使用所选模型。源码不含订阅或额度。</p></details>
         <details><summary>每次都会调用三个模型吗？</summary><p>不会。Gemini 可以直接回答问题，也可以单独请 Claude 评审或把任务交给 Codex。需要先定方案再动手时，才会走完整流程。</p></details>
         <details><summary>文件和对话都留在本地吗？</summary><p>项目、附件和任务记录保存在本机。调用模型时，相关上下文和工具读取的内容可能发给服务商。浏览器语音识别也可能联网，请勿输入敏感信息。</p></details>

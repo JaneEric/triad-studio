@@ -59,7 +59,8 @@ export async function workspace() {
   });
   const load = async () => {
     await page.goto(server.resolvedUrls.local[0]);
-    await page.waitForSelector(".cs-stream", { timeout: 5000 });
+    // The first visit also compiles Vite modules on a cold CI runner.
+    await page.waitForSelector(".cs-stream", { timeout: process.env.CI ? 20000 : 5000 });
   };
   const close = async () => { await browser.close(); await server.close(); };
   return { page, snapshot, blocks, sent, errors, files, load, push, close };

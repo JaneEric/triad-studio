@@ -1,8 +1,23 @@
 # Triad Studio
 
-[English](README.en.md) · [安装指南](docs/install.md) · [第一条对话](docs/usage.md) · [权限与数据](docs/privacy.md) · [故障排查](docs/troubleshooting.md)
+[English](README.en.md) · [下载 v0.2.0](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0) · [更新履历](CHANGELOG.md) · [安装与升级](docs/install.md) · [使用指南](docs/usage.md) · [故障排查](docs/troubleshooting.md)
 
 **三个模型，一个工作台。** 你和 Gemini 说需求，Claude 帮你判断设计和架构取舍，Codex 在本地项目里改代码、跑检查。每个项目的对话、命令和结果都在同一个窗口里。
+
+面向 macOS。工作台复用 Antigravity CLI 和 Codex CLI 的登录状态，无需在工作台填写 API Key。调用模型时，相关内容可能发给服务商并消耗账号额度。详见[权限与数据](docs/privacy.md)。
+
+## v0.2.0 有哪些变化？
+
+相比 0.1.0，最直接的变化是可以控制派单顺序、在原对话重试，以及核对每一轮执行结果。
+
+- **急活先启动。** 按 `⌘K` 新建结构化任务单，检查项目目录，选「优先」。任务会排在等待中的常规任务前面，已运行的任务继续执行。
+- **没有项目也能问 Claude。** 工作目录留空即可单独咨询。当前对话中 Codex 累计失败两轮后，可选「排查问题」。
+- **停得住，接得上。** 停止后旧指令不会重启任务。首次启动未建立会话时，可在原对话重试。每轮只复核本轮生成的报告。
+- **找回早期对话。** 历史列表不再截断到最近 120 条。另修复了部分中文乱码和额度重置时间偏差。
+
+[逐项对比 0.1.0 与 0.2.0](CHANGELOG.md) · [查看代码差异](https://github.com/JaneEric/triad-studio/compare/dd4d66cdfc570628f90423f1b25468e5b54ef217...v0.2.0)
+
+**已有用户升级**　先停止任务和服务，备份项目与 `~/.triad-studio/`。从 [Release](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0) 下载 `triad-studio.zip`，解压到新目录，按[升级步骤](docs/install.md#升级已有工作台)重新安装依赖、构建和启动。
 
 ![Triad Studio 官网与交互示例，使用虚构的作品集项目演示三模型协作](docs/images/overview.png)
 

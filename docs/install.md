@@ -2,6 +2,14 @@
 
 Triad Studio 是运行在本机的多模型工作台。推荐使用 macOS、Node.js 24 和桌面版 Chrome。工作台连接你已有的命令行工具，需要联网调用模型。请先确认服务所在地区、账号权限、费用和使用条款。
 
+## 升级已有工作台
+
+1. 等待任务完成或在工作台中停止任务，再回到终端按 `Control + C` 停止旧服务。备份项目目录和 `~/.triad-studio/`，其中包含设置、会话、附件和任务记录。
+2. 从 [v0.2.0 发布页](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0) 的 Assets 下载 `triad-studio.zip` 和 `triad-studio.zip.sha256`，保存在同一目录。校验文件只对应同名附件，不能用于 GitHub 自动生成的 Source code 压缩包。
+3. 在下载目录运行 `shasum -a 256 -c triad-studio.zip.sha256`。看到 `triad-studio.zip: OK` 后，解压到一个新目录。用 Git 安装的用户也可以在干净的克隆中切到 `v0.2.0` 标签，保留本地修改。
+4. 进入新版的 `package.json` 所在目录，依次运行 `npm ci`、`npm run doctor`、`npm run build` 和 `npm start`。不要复制旧的 `node_modules` 或 `dist`。
+5. 打开[本地工作台](http://127.0.0.1:4325/)，检查历史对话、项目路径和访问权限。确认新版正常前保留旧源码和备份。
+
 ## 让 Agent 帮你安装
 
 复制下面整段提示词，发给你常用的 AI Agent。能操作本机终端的 Agent 可以直接安装，聊天助手会逐步指导你。Triad Studio 复用本机的命令行登录状态，无需另绑账号。

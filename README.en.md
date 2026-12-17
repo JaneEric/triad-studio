@@ -1,8 +1,19 @@
 # Triad Studio
 
-[简体中文](README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[简体中文](README.md) · [Download v0.2.0](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0) · [Changelog (中文)](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
 Talk to Gemini in one local workspace. It can answer directly, ask Claude for design or architecture advice, dispatch coding tasks to Codex, or ask for a review before implementation. In that last flow, Gemini also checks the execution report against your request.
+
+## What's changed in v0.2.0
+
+- **Priority now affects launch order.** Press `⌘K` to open a structured task, check its folder and choose high priority. It starts before pending standard tasks. Running jobs continue uninterrupted.
+- **Ask Claude without a project.** Leave the working directory blank to use a separate folder. Troubleshooting becomes available after two failed Codex rounds in the current conversation.
+- **Stop and resume reliably.** Stale instructions cannot restart a stopped task. If launch failed before a session existed, retry in the same conversation. Gemini skips review when the current run produced no report.
+- **Find older work.** The history list now includes conversations beyond the most recent 120. This release also fixes split Unicode messages and ambiguous quota reset times.
+
+[Compare the 0.1.0 source with v0.2.0](https://github.com/JaneEric/triad-studio/compare/dd4d66cdfc570628f90423f1b25468e5b54ef217...v0.2.0)
+
+**Upgrading an existing installation?** Stop running tasks, then stop the server with Control + C. Back up your project folders and `~/.triad-studio/`. Download `triad-studio.zip` and its checksum from the [release page](https://github.com/JaneEric/triad-studio/releases/tag/v0.2.0). Run `shasum -a 256 -c triad-studio.zip.sha256` in the download folder. Extract the verified ZIP into a new folder and run the four installation commands below from there. Keep the old folder until you have checked your conversations and settings.
 
 ![Triad Studio website showing a simulated portfolio redesign](docs/images/overview.png)
 
